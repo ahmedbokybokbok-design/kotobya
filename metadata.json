@@ -1,0 +1,6 @@
+{
+  "name": "مكتبة أُفق — متجر كتب وتطبيق قراءة",
+  "description": "متجر كتب إلكترونية وورقية وتطبيق قراءة محمول يعمل دون اتصال، مع مكتبة سحابية متزامنة وقارئ تفاعلي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

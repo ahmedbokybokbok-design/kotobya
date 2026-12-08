@@ -1,0 +1,285 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile, shipping details, and mobile reader preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "governorate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "address": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "profileCompleted": {
+          "type": "boolean"
+        },
+        "readerTheme": {
+          "type": "string",
+          "enum": ["paper", "light", "dark"]
+        },
+        "readerFontSize": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "phone", "governorate", "address", "profileCompleted", "readerTheme", "readerFontSize", "createdAt", "updatedAt"]
+    },
+    "CatalogBook": {
+      "title": "CatalogBook",
+      "description": "Book item uploaded via Admin Dashboard (single entry or Excel sheet import).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "enum": ["روايات", "كتب علمية", "كتب أطفال", "تاريخ", "تنمية ذاتية"]
+        },
+        "year": {
+          "type": "number"
+        },
+        "pages": {
+          "type": "number"
+        },
+        "isbn": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "ebookPrice": {
+          "type": "number"
+        },
+        "printPrice": {
+          "type": "number"
+        },
+        "bundlePrice": {
+          "type": "number"
+        },
+        "isFreeEbook": {
+          "type": "boolean"
+        },
+        "editorialNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "coverUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "synopsis": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "sampleChapterTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "sampleChapterBody": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "author", "category", "year", "pages", "isbn", "ebookPrice", "printPrice", "bundlePrice", "isFreeEbook", "editorialNote", "coverUrl", "synopsis", "sampleChapterTitle", "sampleChapterBody", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LibraryItem": {
+      "title": "LibraryItem",
+      "description": "A book owned or saved in the user's personal reading library with chapter progress.",
+      "type": "object",
+      "properties": {
+        "bookId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "format": {
+          "type": "string",
+          "enum": ["ebook", "print", "both"]
+        },
+        "currentChapter": {
+          "type": "number"
+        },
+        "progressPercent": {
+          "type": "number"
+        },
+        "bookmarkedChapters": {
+          "type": "array"
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["bookId", "userId", "format", "currentChapter", "progressPercent", "bookmarkedChapters", "addedAt", "updatedAt"]
+    },
+    "BookOrder": {
+      "title": "BookOrder",
+      "description": "Completed bookstore order record accessible to the customer and store admin.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "customerEmail": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 30
+        },
+        "governorate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "address": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cod", "card"]
+        },
+        "itemCount": {
+          "type": "number"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "preparing", "delivered"]
+        },
+        "itemsSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "bookIds": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["orderId", "userId", "customerName", "customerEmail", "phone", "governorate", "address", "paymentMethod", "itemCount", "totalAmount", "status", "itemsSummary", "bookIds", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/CatalogBook" },
+      "description": "Public storefront catalog books managed by store admins."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/BookOrder" },
+      "description": "Store orders readable by the owning customer and store admins."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile, shipping info, and mobile reader settings."
+    },
+    "/users/{userId}/library/{bookId}": {
+      "schema": { "$ref": "#/entities/LibraryItem" },
+      "description": "User's saved and purchased books with synchronized reading progress and bookmarks."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/BookOrder" },
+      "description": "Customer's personal order receipts."
+    }
+  }
+}

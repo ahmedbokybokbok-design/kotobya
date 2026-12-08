@@ -1,0 +1,231 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Primitive helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'ahmedbokybokbok@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'phone', 'governorate', 'address', 'profileCompleted', 'readerTheme', 'readerFontSize', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'governorate', 'address', 'profileCompleted', 'readerTheme', 'readerFontSize', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.phone is string && data.phone.size() <= 30
+        && data.governorate is string && data.governorate.size() <= 60
+        && data.address is string && data.address.size() <= 300
+        && data.profileCompleted is bool
+        && data.readerTheme in ['paper', 'light', 'dark']
+        && data.readerFontSize is number && data.readerFontSize >= 14 && data.readerFontSize <= 28
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: CatalogBook
+    function isValidCatalogBook(data, bookId) {
+      return data.keys().hasAll(['id', 'title', 'author', 'category', 'year', 'pages', 'isbn', 'ebookPrice', 'printPrice', 'bundlePrice', 'isFreeEbook', 'editorialNote', 'coverUrl', 'synopsis', 'sampleChapterTitle', 'sampleChapterBody', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'author', 'category', 'year', 'pages', 'isbn', 'ebookPrice', 'printPrice', 'bundlePrice', 'isFreeEbook', 'editorialNote', 'coverUrl', 'synopsis', 'sampleChapterTitle', 'sampleChapterBody', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == bookId && isValidShortId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 100
+        && data.category in ['روايات', 'كتب علمية', 'كتب أطفال', 'تاريخ', 'تنمية ذاتية']
+        && data.year is int && data.year >= 1900 && data.year <= 2100
+        && data.pages is int && data.pages >= 1 && data.pages <= 5000
+        && data.isbn is string && data.isbn.size() <= 40
+        && data.ebookPrice is number && data.ebookPrice >= 0 && data.ebookPrice <= 10000
+        && data.printPrice is number && data.printPrice >= 0 && data.printPrice <= 10000
+        && data.bundlePrice is number && data.bundlePrice >= 0 && data.bundlePrice <= 20000
+        && data.isFreeEbook is bool
+        && data.editorialNote is string && data.editorialNote.size() <= 60
+        && data.coverUrl is string && data.coverUrl.size() <= 500
+        && data.synopsis is string && data.synopsis.size() >= 1 && data.synopsis.size() <= 1500
+        && data.sampleChapterTitle is string && data.sampleChapterTitle.size() >= 1 && data.sampleChapterTitle.size() <= 160
+        && data.sampleChapterBody is string && data.sampleChapterBody.size() >= 1 && data.sampleChapterBody.size() <= 8000
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: LibraryItem
+    function isValidLibraryItem(data, userId, bookId) {
+      return data.keys().hasAll(['bookId', 'userId', 'format', 'currentChapter', 'progressPercent', 'bookmarkedChapters', 'addedAt', 'updatedAt'])
+        && data.keys().hasOnly(['bookId', 'userId', 'format', 'currentChapter', 'progressPercent', 'bookmarkedChapters', 'addedAt', 'updatedAt'])
+        && data.bookId is string && data.bookId == bookId && isValidShortId(data.bookId)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.format in ['ebook', 'print', 'both']
+        && data.currentChapter is int && data.currentChapter >= 0 && data.currentChapter <= 100
+        && data.progressPercent is number && data.progressPercent >= 0 && data.progressPercent <= 100
+        && data.bookmarkedChapters is list && data.bookmarkedChapters.size() <= 50
+        && (data.bookmarkedChapters.size() == 0 || data.bookmarkedChapters[0] is int)
+        && data.addedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: BookOrder
+    function isValidBookOrder(data, userId, orderId) {
+      return data.keys().hasAll(['orderId', 'userId', 'customerName', 'customerEmail', 'phone', 'governorate', 'address', 'paymentMethod', 'itemCount', 'totalAmount', 'status', 'itemsSummary', 'bookIds', 'createdAt'])
+        && data.keys().hasOnly(['orderId', 'userId', 'customerName', 'customerEmail', 'phone', 'governorate', 'address', 'paymentMethod', 'itemCount', 'totalAmount', 'status', 'itemsSummary', 'bookIds', 'createdAt'])
+        && data.orderId is string && data.orderId == orderId && isValidShortId(data.orderId)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
+        && data.customerEmail is string && data.customerEmail.size() <= 200
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30
+        && data.governorate is string && data.governorate.size() <= 60
+        && data.address is string && data.address.size() <= 300
+        && data.paymentMethod in ['cod', 'card']
+        && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 50
+        && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000
+        && data.status in ['confirmed', 'preparing', 'delivered']
+        && data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 600
+        && data.bookIds is list && data.bookIds.size() >= 1 && data.bookIds.size() <= 50
+        && (data.bookIds[0] is string && data.bookIds[0].size() <= 64)
+        && data.createdAt is timestamp;
+    }
+
+    // Public Storefront Catalog (Admin Write Only)
+    match /books/{bookId} {
+      allow get: if isValidShortId(bookId);
+      allow list: if true;
+      allow create: if isValidShortId(bookId)
+        && isAdmin()
+        && isValidCatalogBook(incoming(), bookId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidShortId(bookId)
+        && isAdmin()
+        && isValidCatalogBook(incoming(), bookId)
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidShortId(bookId) && isAdmin();
+    }
+
+    // Global Store Orders (Owner Create/Read + Admin Read/Status Update)
+    match /orders/{orderId} {
+      allow get: if isValidShortId(orderId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidShortId(orderId)
+        && isSignedIn()
+        && isValidBookOrder(incoming(), request.auth.uid, orderId)
+        && incoming().status == 'confirmed'
+        && incoming().createdAt == request.time;
+      allow update: if isValidShortId(orderId)
+        && isAdmin()
+        && isValidBookOrder(incoming(), existing().userId, orderId)
+        && incoming().orderId == existing().orderId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if false;
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly(['readerTheme', 'readerFontSize', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'governorate', 'address', 'profileCompleted', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      match /library/{bookId} {
+        allow get: if isValidId(userId) && isValidShortId(bookId) && isOwner(userId) && parentUserExists(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidShortId(bookId)
+          && isOwner(userId)
+          && isValidLibraryItem(incoming(), userId, bookId)
+          && incoming().addedAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId)
+          && isValidShortId(bookId)
+          && isOwner(userId)
+          && isValidLibraryItem(incoming(), userId, bookId)
+          && incoming().bookId == existing().bookId
+          && incoming().userId == existing().userId
+          && incoming().addedAt == existing().addedAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['currentChapter', 'progressPercent', 'bookmarkedChapters', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['format', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidShortId(bookId) && isOwner(userId) && parentUserExists(userId);
+      }
+
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidShortId(orderId) && (isOwner(userId) || isAdmin()) && parentUserExists(userId);
+        allow list: if (isOwner(userId) && resource.data.userId == request.auth.uid) || isAdmin();
+        allow create: if isValidId(userId)
+          && isValidShortId(orderId)
+          && isOwner(userId)
+          && isValidBookOrder(incoming(), userId, orderId)
+          && incoming().status == 'confirmed'
+          && incoming().createdAt == request.time
+          && parentUserExists(userId);
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}
