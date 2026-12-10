@@ -67,8 +67,11 @@ export interface BookOrder {
   customerName: string;
   customerEmail: string;
   phone: string;
+  secondaryPhone?: string;
+  whatsappNumber?: string;
   governorate: string;
   address: string;
+  landmark?: string;
   paymentMethod: 'cod' | 'card';
   itemCount: number;
   totalAmount: number;
@@ -84,8 +87,11 @@ export interface UserProfile {
   displayName: string;
   email: string;
   phone: string;
+  secondaryPhone?: string;
+  whatsappNumber?: string;
   governorate: string;
   address: string;
+  landmark?: string;
   profileCompleted: boolean;
   readerTheme: ReaderTheme;
   readerFontSize: number;

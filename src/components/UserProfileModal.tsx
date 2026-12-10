@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, UserCheck, X } from 'lucide-react';
+import { Check, MapPin, Phone, UserCheck, X } from 'lucide-react';
 import { EGYPT_GOVERNORATES } from '../data/books';
 import { UserProfile } from '../types/book';
 
@@ -10,8 +10,11 @@ interface UserProfileModalProps {
   onSave: (data: {
     displayName: string;
     phone: string;
+    secondaryPhone: string;
+    whatsappNumber: string;
     governorate: string;
     address: string;
+    landmark: string;
   }) => Promise<void>;
 }
 
@@ -23,8 +26,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 }) => {
   const [displayName, setDisplayName] = useState('');
   const [phone, setPhone] = useState('');
+  const [secondaryPhone, setSecondaryPhone] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
   const [governorate, setGovernorate] = useState('القاهرة');
   const [address, setAddress] = useState('');
+  const [landmark, setLandmark] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -33,8 +39,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     if (profile) {
       setDisplayName(profile.displayName || '');
       setPhone(profile.phone || '');
+      setSecondaryPhone(profile.secondaryPhone || '');
+      setWhatsappNumber(profile.whatsappNumber || '');
       setGovernorate(profile.governorate || 'القاهرة');
       setAddress(profile.address || '');
+      setLandmark(profile.landmark || '');
     }
   }, [profile, isOpen]);
 
@@ -45,18 +54,33 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setError('');
     const cleanName = displayName.trim();
     const cleanPhone = phone.trim();
+    const cleanSecondary = secondaryPhone.trim();
+    const cleanWhatsapp = whatsappNumber.trim();
     const cleanAddress = address.trim();
+    const cleanLandmark = landmark.trim();
 
     if (cleanName.length < 2 || cleanName.length > 100) {
       setError('يرجى إدخال الاسم الكامل بشكل صحيح.');
       return;
     }
     if (cleanPhone.length < 8 || cleanPhone.length > 30) {
-      setError('يرجى إدخال رقم موبايل صحيح للتواصل عند الشحن.');
+      setError('يرجى إدخال رقم الهاتف الأساسي بشكل صحيح.');
       return;
     }
-    if (cleanAddress.length < 5 || cleanAddress.length > 300) {
-      setError('يرجى كتابة العنوان التفصيلي (5 أحرف على الأقل).');
+    if (cleanSecondary.length < 8 || cleanSecondary.length > 30) {
+      setError('يرجى إدخال رقم الهاتف الاحتياطي بشكل صحيح.');
+      return;
+    }
+    if (cleanWhatsapp.length < 8 || cleanWhatsapp.length > 30) {
+      setError('يرجى إدخال رقم الواتساب بشكل صحيح.');
+      return;
+    }
+    if (cleanAddress.length < 8 || cleanAddress.length > 300) {
+      setError('يرجى كتابة العنوان بالكامل (المنطقة، الشارع، العمارة والشقة).');
+      return;
+    }
+    if (cleanLandmark.length < 3 || cleanLandmark.length > 160) {
+      setError('يرجى كتابة علامة مميزة قريبة من المنزل.');
       return;
     }
 
@@ -65,8 +89,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       await onSave({
         displayName: cleanName,
         phone: cleanPhone,
+        secondaryPhone: cleanSecondary,
+        whatsappNumber: cleanWhatsapp,
         governorate,
         address: cleanAddress,
+        landmark: cleanLandmark,
       });
       setSavedSuccess(true);
       setTimeout(() => {
@@ -87,7 +114,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       aria-modal="true"
       aria-labelledby="profile-modal-title"
     >
-      <div className="w-full sm:max-w-lg bg-[#FAF8F3] border border-[#E7E1D6] rounded-t-3xl sm:rounded-2xl p-6 shadow-2xl">
+      <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-[#FAF8F3] border border-[#E7E1D6] rounded-t-3xl sm:rounded-2xl p-6 shadow-2xl">
         <div className="w-10 h-1.5 bg-[#D4CCC0] rounded-full mx-auto mb-4 sm:hidden" />
 
         <div className="flex items-start justify-between gap-4">
@@ -117,49 +144,108 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label htmlFor="prof-name" className="block text-xs font-medium text-[#515C69] mb-1">
-              الاسم الكامل
-            </label>
-            <input
-              id="prof-name"
-              type="text"
-              required
-              maxLength={100}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="الاسم الثلاثي"
-              className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D4CCC0] bg-white text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
-            />
-          </div>
+          <div className="bg-white border border-[#E7E1D6] rounded-xl p-4 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#172A3D]">
+              <Phone className="w-3.5 h-3.5 text-[#D89A34]" />
+              <span>الاسم وأرقام التواصل</span>
+            </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="prof-phone" className="block text-xs font-medium text-[#515C69] mb-1">
-                رقم الموبايل (واتساب / اتصال)
+              <label htmlFor="prof-name" className="block text-xs font-medium text-[#515C69] mb-1">
+                الاسم الكامل *
               </label>
               <input
-                id="prof-phone"
+                id="prof-name"
+                type="text"
+                required
+                maxLength={100}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="الاسم الثلاثي"
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="prof-phone" className="block text-xs font-medium text-[#515C69] mb-1">
+                  الهاتف الأساسي *
+                </label>
+                <input
+                  id="prof-phone"
+                  type="tel"
+                  required
+                  maxLength={30}
+                  dir="ltr"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="010XXXXXXXX"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-right font-mono-tabular text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="prof-phone2" className="block text-xs font-medium text-[#515C69] mb-1">
+                  هاتف احتياطي *
+                </label>
+                <input
+                  id="prof-phone2"
+                  type="tel"
+                  required
+                  maxLength={30}
+                  dir="ltr"
+                  value={secondaryPhone}
+                  onChange={(e) => setSecondaryPhone(e.target.value)}
+                  placeholder="011XXXXXXXX"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-right font-mono-tabular text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="prof-whatsapp" className="text-xs font-medium text-[#515C69]">
+                  رقم الواتساب *
+                </label>
+                {phone.trim().length >= 8 && whatsappNumber !== phone && (
+                  <button
+                    type="button"
+                    onClick={() => setWhatsappNumber(phone.trim())}
+                    className="text-[11px] font-semibold text-[#C45127] hover:underline"
+                  >
+                    نفس الرقم الأساسي
+                  </button>
+                )}
+              </div>
+              <input
+                id="prof-whatsapp"
                 type="tel"
                 required
                 maxLength={30}
                 dir="ltr"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                value={whatsappNumber}
+                onChange={(e) => setWhatsappNumber(e.target.value)}
                 placeholder="010XXXXXXXX"
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D4CCC0] bg-white text-sm text-right text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-right font-mono-tabular text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
               />
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#E7E1D6] rounded-xl p-4 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#172A3D]">
+              <MapPin className="w-3.5 h-3.5 text-[#C45127]" />
+              <span>عنوان التوصيل والعلامة المميزة</span>
             </div>
 
             <div>
               <label htmlFor="prof-gov" className="block text-xs font-medium text-[#515C69] mb-1">
-                المحافظة
+                المحافظة *
               </label>
               <select
                 id="prof-gov"
                 value={governorate}
                 onChange={(e) => setGovernorate(e.target.value)}
-                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D4CCC0] bg-white text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                className="w-full min-h-[42px] px-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
               >
                 {EGYPT_GOVERNORATES.map((gov) => (
                   <option key={gov} value={gov}>
@@ -168,22 +254,38 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 ))}
               </select>
             </div>
-          </div>
 
-          <div>
-            <label htmlFor="prof-address" className="block text-xs font-medium text-[#515C69] mb-1">
-              العنوان التفصيلي للشحن
-            </label>
-            <textarea
-              id="prof-address"
-              rows={2}
-              required
-              maxLength={300}
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="المركز / الحي، اسم الشارع، رقم العمارة والشقة..."
-              className="w-full p-3.5 rounded-xl border border-[#D4CCC0] bg-white text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
-            />
+            <div>
+              <label htmlFor="prof-address" className="block text-xs font-medium text-[#515C69] mb-1">
+                العنوان بالكامل *
+              </label>
+              <textarea
+                id="prof-address"
+                rows={2}
+                required
+                maxLength={300}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="المدينة / المركز / الحي، اسم الشارع، رقم العمارة والدور والشقة..."
+                className="w-full p-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="prof-landmark" className="block text-xs font-medium text-[#515C69] mb-1">
+                علامة مميزة للمنزل *
+              </label>
+              <input
+                id="prof-landmark"
+                type="text"
+                required
+                maxLength={160}
+                value={landmark}
+                onChange={(e) => setLandmark(e.target.value)}
+                placeholder="مثال: بجوار مسجد / صيدلية / مدرسة..."
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+              />
+            </div>
           </div>
 
           {error && (

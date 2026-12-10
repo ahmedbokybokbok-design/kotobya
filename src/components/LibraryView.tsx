@@ -4,13 +4,12 @@ import {
   Edit3,
   LogIn,
   LogOut,
-  MessageCircle,
   Receipt,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
-import { CURRENCY_LABEL, buildOrderWhatsAppUrl } from '../data/books';
+import { CURRENCY_LABEL } from '../data/books';
 import { Book, BookOrder, LibraryItem, UserProfile } from '../types/book';
 import { BookCover } from './BookCover';
 
@@ -66,11 +65,22 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           {user && userProfile && (
             <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#515C69]">
               <span>
-                الموبايل:{' '}
+                الهاتف:{' '}
                 <strong className="font-mono-tabular text-[#172A3D]" dir="ltr">
                   {userProfile.phone || 'غير مسجل'}
                 </strong>
               </span>
+              {userProfile.secondaryPhone && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    الاحتياطي:{' '}
+                    <strong className="font-mono-tabular text-[#172A3D]" dir="ltr">
+                      {userProfile.secondaryPhone}
+                    </strong>
+                  </span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span>
                 المحافظة: <strong className="text-[#172A3D]">{userProfile.governorate || 'غير محددة'}</strong>
@@ -250,17 +260,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E7E1D6]">
-                  <span className="text-[11px] text-[#515C69] truncate">{order.itemsSummary}</span>
-                  <a
-                    href={buildOrderWhatsAppUrl(order)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#16A34A]/10 text-[#15803D] text-xs font-semibold hover:bg-[#16A34A]/20 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>إرسال واتساب</span>
-                  </a>
+                <div className="pt-2 border-t border-[#E7E1D6] text-[11px] text-[#515C69] space-y-1">
+                  <p className="truncate">{order.itemsSummary}</p>
+                  <p className="truncate text-[#8B8F96]">
+                    {order.governorate} — {order.address}
+                    {order.landmark ? ` (${order.landmark})` : ''}
+                  </p>
                 </div>
               </div>
             ))}

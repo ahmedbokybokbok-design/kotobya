@@ -1214,8 +1214,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <thead className="bg-[#FAF8F3] text-[#515C69] border-b border-[#E7E1D6]">
                       <tr>
                         <th className="py-2.5 px-3 font-semibold">رقم الطلب</th>
-                        <th className="py-2.5 px-3 font-semibold">العميل والموبايل</th>
-                        <th className="py-2.5 px-3 font-semibold">العنوان</th>
+                        <th className="py-2.5 px-3 font-semibold">العميل وأرقام التواصل</th>
+                        <th className="py-2.5 px-3 font-semibold">العنوان والعلامة المميزة</th>
                         <th className="py-2.5 px-3 font-semibold">الكتب</th>
                         <th className="py-2.5 px-3 font-semibold">الإجمالي</th>
                         <th className="py-2.5 px-3 font-semibold">الحالة</th>
@@ -1228,15 +1228,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <td className="py-3 px-3 font-mono-tabular font-semibold" dir="ltr">
                             #{ord.orderId}
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-3 space-y-0.5">
                             <div className="font-semibold text-[#172A3D]">{ord.customerName}</div>
-                            <div className="font-mono-tabular text-[#515C69]" dir="ltr">
-                              {ord.phone}
+                            <div className="font-mono-tabular text-[#172A3D]" dir="ltr">
+                              1: {ord.phone}
                             </div>
+                            {ord.secondaryPhone && (
+                              <div className="font-mono-tabular text-[#515C69]" dir="ltr">
+                                2: {ord.secondaryPhone}
+                              </div>
+                            )}
+                            {ord.whatsappNumber && (
+                              <div className="font-mono-tabular text-[#15803D]" dir="ltr">
+                                WA: {ord.whatsappNumber}
+                              </div>
+                            )}
                           </td>
-                          <td className="py-3 px-3 max-w-[180px]">
-                            <div className="font-medium text-[#172A3D]">{ord.governorate}</div>
-                            <div className="text-[#515C69] truncate">{ord.address}</div>
+                          <td className="py-3 px-3 max-w-[220px] space-y-0.5">
+                            <div className="font-semibold text-[#172A3D]">{ord.governorate}</div>
+                            <div className="text-[#515C69] leading-relaxed">{ord.address}</div>
+                            {ord.landmark && (
+                              <div className="text-[11px] text-[#C45127] font-medium">
+                                علامة: {ord.landmark}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-3 max-w-[200px] text-[#515C69]">
                             {ord.itemsSummary}
@@ -1261,15 +1276,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </select>
                           </td>
                           <td className="py-3 px-3">
-                            <a
-                              href={buildOrderWhatsAppUrl(ord)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="min-h-[34px] px-2.5 rounded-lg bg-[#16A34A]/10 text-[#15803D] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                              <span>واتساب</span>
-                            </a>
+                            <div className="flex flex-col gap-1.5">
+                              <a
+                                href={buildOrderWhatsAppUrl(ord)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[32px] px-2.5 rounded-lg bg-[#16A34A] text-white font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>إرسال للواتساب</span>
+                              </a>
+                              {ord.whatsappNumber && (
+                                <a
+                                  href={`https://wa.me/${
+                                    ord.whatsappNumber.replace(/[^0-9]/g, '').startsWith('0')
+                                      ? `2${ord.whatsappNumber.replace(/[^0-9]/g, '')}`
+                                      : ord.whatsappNumber.replace(/[^0-9]/g, '')
+                                  }`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[30px] px-2.5 rounded-lg bg-[#16A34A]/10 text-[#15803D] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                                >
+                                  <span>مراسلة العميل</span>
+                                </a>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}

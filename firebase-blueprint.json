@@ -26,6 +26,16 @@
           "minLength": 0,
           "maxLength": 30
         },
+        "secondaryPhone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
         "governorate": {
           "type": "string",
           "minLength": 0,
@@ -35,6 +45,11 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 300
+        },
+        "landmark": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
         },
         "profileCompleted": {
           "type": "boolean"
@@ -220,6 +235,16 @@
           "minLength": 5,
           "maxLength": 30
         },
+        "secondaryPhone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
         "governorate": {
           "type": "string",
           "minLength": 0,
@@ -229,6 +254,11 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 300
+        },
+        "landmark": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
         },
         "paymentMethod": {
           "type": "string",

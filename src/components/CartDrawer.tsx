@@ -1,21 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Check,
   CheckCircle2,
-  Copy,
-  MessageCircle,
+  MapPin,
   Minus,
+  Phone,
   Plus,
   ShoppingBag,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
   CURRENCY_LABEL,
   EGYPT_GOVERNORATES,
-  KOTOBYA_WHATSAPP_DISPLAY,
-  buildOrderWhatsAppMessage,
-  buildOrderWhatsAppUrl,
   getFormatLabel,
   getFormatPrice,
 } from '../data/books';
@@ -33,8 +30,11 @@ interface CartDrawerProps {
   onSubmitOrder: (payload: {
     customerName: string;
     phone: string;
+    secondaryPhone: string;
+    whatsappNumber: string;
     governorate: string;
     address: string;
+    landmark: string;
     paymentMethod: 'cod' | 'card';
   }) => Promise<BookOrder | null>;
   onOpenLibrary: () => void;
@@ -55,13 +55,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 }) => {
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
+  const [secondaryPhone, setSecondaryPhone] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
   const [governorate, setGovernorate] = useState('القاهرة');
   const [address, setAddress] = useState('');
+  const [landmark, setLandmark] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'card'>('cod');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<BookOrder | null>(null);
-  const [copiedMsg, setCopiedMsg] = useState(false);
 
   useEffect(() => {
     if (userProfile) {
@@ -71,11 +73,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       if (!phone && userProfile.phone) {
         setPhone(userProfile.phone);
       }
+      if (!secondaryPhone && userProfile.secondaryPhone) {
+        setSecondaryPhone(userProfile.secondaryPhone);
+      }
+      if (!whatsappNumber && userProfile.whatsappNumber) {
+        setWhatsappNumber(userProfile.whatsappNumber);
+      }
       if (userProfile.governorate) {
         setGovernorate(userProfile.governorate);
       }
       if (!address && userProfile.address) {
         setAddress(userProfile.address);
+      }
+      if (!landmark && userProfile.landmark) {
+        setLandmark(userProfile.landmark);
       }
     }
   }, [userProfile, isOpen]);
@@ -98,7 +109,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
     const trimmedName = customerName.trim();
     const trimmedPhone = phone.trim();
+    const trimmedSecondaryPhone = secondaryPhone.trim();
+    const trimmedWhatsapp = whatsappNumber.trim();
     const trimmedAddress = address.trim();
+    const trimmedLandmark = landmark.trim();
 
     if (!isSignedIn) {
       setFormError('يرجى تسجيل الدخول بحساب Google أولاً لإتمام الطلب وحفظه في حسابك.');
@@ -110,11 +124,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       return;
     }
     if (trimmedPhone.length < 8 || trimmedPhone.length > 30) {
-      setFormError('يرجى إدخال رقم موبايل صحيح للتواصل وتأكيد الطلب.');
+      setFormError('يرجى إدخال رقم الهاتف الأساسي بشكل صحيح.');
       return;
     }
-    if (hasPrintItems && trimmedAddress.length < 5) {
-      setFormError('يرجى إدخال العنوان التفصيلي لتوصيل الكتب الورقية.');
+    if (trimmedSecondaryPhone.length < 8 || trimmedSecondaryPhone.length > 30) {
+      setFormError('يرجى إدخال رقم الهاتف الاحتياطي بشكل صحيح (رقمين مختلفين أو رقم بديل).');
+      return;
+    }
+    if (trimmedWhatsapp.length < 8 || trimmedWhatsapp.length > 30) {
+      setFormError('يرجى إدخال رقم الواتساب بشكل صحيح للتواصل معك.');
+      return;
+    }
+    if (trimmedAddress.length < 8 || trimmedAddress.length > 300) {
+      setFormError('يرجى كتابة العنوان بالكامل (المنطقة، الشارع، رقم العمارة والشقة).');
+      return;
+    }
+    if (trimmedLandmark.length < 3 || trimmedLandmark.length > 160) {
+      setFormError('يرجى كتابة علامة مميزة قريبة من المنزل لتسهيل التوصيل.');
       return;
     }
 
@@ -123,10 +149,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       const order = await onSubmitOrder({
         customerName: trimmedName,
         phone: trimmedPhone,
+        secondaryPhone: trimmedSecondaryPhone,
+        whatsappNumber: trimmedWhatsapp,
         governorate,
-        address: hasPrintItems
-          ? trimmedAddress.slice(0, 300)
-          : 'تسليم رقمي فوري داخل تطبيق كتبيا',
+        address: trimmedAddress.slice(0, 300),
+        landmark: trimmedLandmark.slice(0, 160),
         paymentMethod: hasPrintItems ? paymentMethod : 'card',
       });
       if (order) {
@@ -142,19 +169,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const handleClose = () => {
     setConfirmedOrder(null);
     setFormError('');
-    setCopiedMsg(false);
     onClose();
-  };
-
-  const handleCopyWhatsAppText = async () => {
-    if (!confirmedOrder) return;
-    try {
-      await navigator.clipboard.writeText(buildOrderWhatsAppMessage(confirmedOrder));
-      setCopiedMsg(true);
-      setTimeout(() => setCopiedMsg(false), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
   };
 
   return (
@@ -193,69 +208,60 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <h3 className="font-serif-editorial text-2xl font-bold text-[#172A3D]">
                 تم تأكيد طلبك بنجاح
               </h3>
-              <p className="mt-2 text-sm text-[#515C69]">
-                رقم الطلب{' '}
+              <p className="mt-2 text-sm text-[#515C69] leading-relaxed">
+                تم استلام طلبك رقم{' '}
                 <span className="font-mono-tabular font-semibold text-[#172A3D]" dir="ltr">
                   #{confirmedOrder.orderId}
                 </span>{' '}
-                — اضغط الزر أدناه لإرسال تفاصيل الطلب والعميل مباشرة إلى واتساب المتجر.
+                بنجاح، وسيتواصل معك فريق كتبيا لتأكيد موعد الشحن والتسليم.
               </p>
 
-              {/* Prominent WhatsApp Dispatch CTA */}
-              <div className="mt-5 space-y-2.5">
-                <a
-                  href={buildOrderWhatsAppUrl(confirmedOrder)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full min-h-[50px] px-5 py-3 rounded-xl bg-[#16A34A] text-white text-sm font-bold hover:bg-[#15803D] transition-colors flex items-center justify-center gap-2 shadow-sm"
-                >
-                  <MessageCircle className="w-5 h-5 shrink-0" />
-                  <span>إرسال الطلب عبر واتساب ({KOTOBYA_WHATSAPP_DISPLAY})</span>
-                </a>
-
-                <button
-                  type="button"
-                  onClick={handleCopyWhatsAppText}
-                  className="w-full min-h-[42px] px-4 py-2 rounded-xl border border-[#D4CCC0] bg-white text-xs font-semibold text-[#172A3D] hover:bg-[#EFECE5] transition-colors flex items-center justify-center gap-1.5"
-                >
-                  {copiedMsg ? (
-                    <>
-                      <Check className="w-4 h-4 text-[#16A34A]" />
-                      <span>تم نسخ تفاصيل الطلب</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-4 h-4" />
-                      <span>نسخ نص تفاصيل الطلب</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="mt-6 bg-white border border-[#E7E1D6] rounded-xl p-4 text-right text-xs space-y-2">
+              <div className="mt-6 bg-white border border-[#E7E1D6] rounded-2xl p-4 text-right text-xs space-y-2.5 shadow-2xs">
                 <div className="flex justify-between">
                   <span className="text-[#515C69]">العميل</span>
                   <span className="font-semibold text-[#172A3D]">{confirmedOrder.customerName}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#515C69]">الموبايل</span>
+                  <span className="text-[#515C69]">الهاتف الأساسي</span>
                   <span className="font-mono-tabular text-[#172A3D]" dir="ltr">
                     {confirmedOrder.phone}
                   </span>
                 </div>
+                {confirmedOrder.secondaryPhone && (
+                  <div className="flex justify-between">
+                    <span className="text-[#515C69]">الهاتف الاحتياطي</span>
+                    <span className="font-mono-tabular text-[#172A3D]" dir="ltr">
+                      {confirmedOrder.secondaryPhone}
+                    </span>
+                  </div>
+                )}
+                {confirmedOrder.whatsappNumber && (
+                  <div className="flex justify-between">
+                    <span className="text-[#515C69]">رقم الواتساب</span>
+                    <span className="font-mono-tabular text-[#172A3D]" dir="ltr">
+                      {confirmedOrder.whatsappNumber}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-[#515C69]">المحافظة</span>
-                  <span className="text-[#172A3D]">{confirmedOrder.governorate}</span>
+                  <span className="font-medium text-[#172A3D]">{confirmedOrder.governorate}</span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-[#515C69] shrink-0">العنوان</span>
+                  <span className="text-[#515C69] shrink-0">العنوان بالكامل</span>
                   <span className="text-[#172A3D] text-left">{confirmedOrder.address}</span>
                 </div>
-                <div className="pt-2 border-t border-[#E7E1D6] text-[#172A3D]">
+                {confirmedOrder.landmark && (
+                  <div className="flex justify-between gap-4">
+                    <span className="text-[#515C69] shrink-0">علامة مميزة</span>
+                    <span className="text-[#172A3D] text-left">{confirmedOrder.landmark}</span>
+                  </div>
+                )}
+                <div className="pt-2.5 border-t border-[#E7E1D6] text-[#172A3D]">
                   <span className="text-[#515C69] block mb-1">الكتب المطلوبة:</span>
-                  <p className="leading-relaxed">{confirmedOrder.itemsSummary}</p>
+                  <p className="leading-relaxed font-medium">{confirmedOrder.itemsSummary}</p>
                 </div>
-                <div className="flex justify-between pt-2 border-t border-[#E7E1D6] text-sm">
+                <div className="flex justify-between pt-2.5 border-t border-[#E7E1D6] text-sm">
                   <span className="font-semibold text-[#172A3D]">الإجمالي</span>
                   <span className="font-mono-tabular font-bold text-[#C45127]">
                     {confirmedOrder.totalAmount} {CURRENCY_LABEL}
@@ -285,7 +291,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </p>
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-5">
               {/* Itemized List */}
               <ul className="divide-y divide-[#E7E1D6] bg-white border border-[#E7E1D6] rounded-2xl px-4">
                 {items.map((item) => {
@@ -348,7 +354,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {!isSignedIn && (
                 <div className="p-4 rounded-xl bg-white border border-[#D89A34] flex items-center justify-between gap-3">
                   <p className="text-xs text-[#172A3D] font-medium">
-                    سجّل دخولك بحساب Google لحفظ بياناتك وإتمام الطلب وإرساله للواتساب.
+                    سجّل دخولك بحساب Google لحفظ بياناتك وإتمام الطلب بسهولة.
                   </p>
                   <button
                     type="button"
@@ -360,53 +366,132 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
               )}
 
-              {/* Checkout Form */}
+              {/* Professional Structured Customer Info & Delivery Form */}
               <form id="checkout-form" onSubmit={handleCheckout} className="space-y-4">
-                <h3 className="text-sm font-bold text-[#172A3D]">بيانات العميل والتوصيل</h3>
+                {/* Card 1: Personal & Contact Numbers */}
+                <div className="bg-white border border-[#E7E1D6] rounded-2xl p-4 space-y-3.5">
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#EFECE5]">
+                    <div className="w-7 h-7 rounded-lg bg-[#172A3D] text-[#D89A34] flex items-center justify-center shrink-0">
+                      <UserCheck className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-bold text-[#172A3D]">بيانات العميل والتواصل</h3>
+                      <p className="text-[11px] text-[#515C69]">
+                        يرجى إدخال رقمين للتواصل ورقم الواتساب لضمان سرعة التسليم
+                      </p>
+                    </div>
+                  </div>
 
-                <div>
-                  <label htmlFor="checkout-name" className="block text-xs text-[#515C69] mb-1">
-                    الاسم الكامل
-                  </label>
-                  <input
-                    id="checkout-name"
-                    type="text"
-                    required
-                    maxLength={100}
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="الاسم الثلاثي"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D4CCC0] bg-white text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="checkout-phone" className="block text-xs text-[#515C69] mb-1">
-                      رقم الموبايل
+                    <label htmlFor="checkout-name" className="block text-xs font-medium text-[#515C69] mb-1">
+                      الاسم الكامل *
                     </label>
                     <input
-                      id="checkout-phone"
+                      id="checkout-name"
+                      type="text"
+                      required
+                      maxLength={100}
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="الاسم الثلاثي كما في البطاقة"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="checkout-phone" className="block text-xs font-medium text-[#515C69] mb-1">
+                        رقم الهاتف الأساسي *
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-3.5 h-3.5 text-[#8B8F96] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="checkout-phone"
+                          type="tel"
+                          required
+                          maxLength={30}
+                          dir="ltr"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="010XXXXXXXX"
+                          className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-right font-mono-tabular text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="checkout-phone2" className="block text-xs font-medium text-[#515C69] mb-1">
+                        رقم هاتف احتياطي *
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-3.5 h-3.5 text-[#8B8F96] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="checkout-phone2"
+                          type="tel"
+                          required
+                          maxLength={30}
+                          dir="ltr"
+                          value={secondaryPhone}
+                          onChange={(e) => setSecondaryPhone(e.target.value)}
+                          placeholder="011XXXXXXXX"
+                          className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-right font-mono-tabular text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor="checkout-whatsapp" className="text-xs font-medium text-[#515C69]">
+                        رقم الواتساب *
+                      </label>
+                      {phone.trim().length >= 8 && whatsappNumber !== phone && (
+                        <button
+                          type="button"
+                          onClick={() => setWhatsappNumber(phone.trim())}
+                          className="text-[11px] font-semibold text-[#C45127] hover:underline"
+                        >
+                          نفس الرقم الأساسي
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="checkout-whatsapp"
                       type="tel"
                       required
                       maxLength={30}
                       dir="ltr"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      value={whatsappNumber}
+                      onChange={(e) => setWhatsappNumber(e.target.value)}
                       placeholder="010XXXXXXXX"
-                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D4CCC0] bg-white text-sm text-right text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-right font-mono-tabular text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
                     />
+                  </div>
+                </div>
+
+                {/* Card 2: Full Delivery Address & Landmark */}
+                <div className="bg-white border border-[#E7E1D6] rounded-2xl p-4 space-y-3.5">
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#EFECE5]">
+                    <div className="w-7 h-7 rounded-lg bg-[#C45127]/12 text-[#C45127] flex items-center justify-center shrink-0">
+                      <MapPin className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-bold text-[#172A3D]">عنوان التوصيل بالتفصيل</h3>
+                      <p className="text-[11px] text-[#515C69]">
+                        اكتب العنوان كاملاً مع أقرب علامة مميزة لمندوب الشحن
+                      </p>
+                    </div>
                   </div>
 
                   <div>
-                    <label htmlFor="checkout-gov" className="block text-xs text-[#515C69] mb-1">
-                      المحافظة
+                    <label htmlFor="checkout-gov" className="block text-xs font-medium text-[#515C69] mb-1">
+                      المحافظة *
                     </label>
                     <select
                       id="checkout-gov"
                       value={governorate}
                       onChange={(e) => setGovernorate(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-[#D4CCC0] bg-white text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
                     >
                       {EGYPT_GOVERNORATES.map((gov) => (
                         <option key={gov} value={gov}>
@@ -415,28 +500,43 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       ))}
                     </select>
                   </div>
-                </div>
 
-                {hasPrintItems && (
                   <div>
-                    <label htmlFor="checkout-address" className="block text-xs text-[#515C69] mb-1">
-                      العنوان التفصيلي للشحن الورقي
+                    <label htmlFor="checkout-address" className="block text-xs font-medium text-[#515C69] mb-1">
+                      العنوان بالكامل *
                     </label>
-                    <input
+                    <textarea
                       id="checkout-address"
-                      type="text"
+                      rows={2}
                       required
                       maxLength={300}
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      placeholder="الحي / المركز، الشارع، رقم العمارة..."
-                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D4CCC0] bg-white text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                      placeholder="المدينة / الحي / المركز، اسم الشارع، رقم العقار، الدور والشقة..."
+                      className="w-full p-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
                     />
                   </div>
-                )}
 
+                  <div>
+                    <label htmlFor="checkout-landmark" className="block text-xs font-medium text-[#515C69] mb-1">
+                      علامة مميزة للمنزل *
+                    </label>
+                    <input
+                      id="checkout-landmark"
+                      type="text"
+                      required
+                      maxLength={160}
+                      value={landmark}
+                      onChange={(e) => setLandmark(e.target.value)}
+                      placeholder="مثال: بجوار مسجد / أمام صيدلية / ناصية شارع..."
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
+                    />
+                  </div>
+                </div>
+
+                {/* Card 3: Payment Method */}
                 <div>
-                  <span className="block text-xs text-[#515C69] mb-2">وسيلة الدفع</span>
+                  <span className="block text-xs font-medium text-[#515C69] mb-2">وسيلة الدفع</span>
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
@@ -504,7 +604,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               disabled={submitting}
               className="w-full min-h-[48px] py-3 bg-[#172A3D] text-[#FAF8F3] text-sm font-semibold rounded-xl hover:bg-[#11202F] transition-colors disabled:opacity-60"
             >
-              {submitting ? 'جاري تأكيد الطلب...' : 'تأكيد الطلب وإرساله للواتساب'}
+              {submitting ? 'جاري تأكيد الطلب...' : 'تأكيد وإتمام الطلب'}
             </button>
           </div>
         )}

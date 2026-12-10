@@ -293,8 +293,11 @@ export default function App() {
             displayName: (user.displayName || 'عميل كتبيا').slice(0, 100),
             email: (user.email || 'reader@kotobya.web.app').slice(0, 200),
             phone: '',
+            secondaryPhone: '',
+            whatsappNumber: '',
             governorate: 'القاهرة',
             address: '',
+            landmark: '',
             profileCompleted: false,
             readerTheme: readerPrefs.theme,
             readerFontSize: readerPrefs.fontSize,
@@ -327,8 +330,11 @@ export default function App() {
             displayName: String(data.displayName || user.displayName || 'عميل كتبيا'),
             email: String(data.email || user.email || ''),
             phone: String(data.phone || ''),
+            secondaryPhone: String(data.secondaryPhone || ''),
+            whatsappNumber: String(data.whatsappNumber || ''),
             governorate: String(data.governorate || 'القاهرة'),
             address: String(data.address || ''),
+            landmark: String(data.landmark || ''),
             profileCompleted: Boolean(data.profileCompleted),
             readerTheme:
               data.readerTheme === 'paper' ||
@@ -487,8 +493,11 @@ export default function App() {
   const handleSaveUserProfile = async (payload: {
     displayName: string;
     phone: string;
+    secondaryPhone: string;
+    whatsappNumber: string;
     governorate: string;
     address: string;
+    landmark: string;
   }) => {
     if (!user) return;
     const userPath = `users/${user.uid}`;
@@ -496,8 +505,11 @@ export default function App() {
       await updateDoc(doc(db, 'users', user.uid), {
         displayName: payload.displayName,
         phone: payload.phone,
+        secondaryPhone: payload.secondaryPhone,
+        whatsappNumber: payload.whatsappNumber,
         governorate: payload.governorate,
         address: payload.address,
+        landmark: payload.landmark,
         profileCompleted: true,
         updatedAt: serverTimestamp(),
       });
@@ -598,8 +610,11 @@ export default function App() {
   const handleSubmitOrder = async (payload: {
     customerName: string;
     phone: string;
+    secondaryPhone: string;
+    whatsappNumber: string;
     governorate: string;
     address: string;
+    landmark: string;
     paymentMethod: 'cod' | 'card';
   }): Promise<BookOrder | null> => {
     if (cart.length === 0 || !user) return null;
@@ -633,8 +648,11 @@ export default function App() {
       customerName: payload.customerName,
       customerEmail: (user.email || '').slice(0, 200),
       phone: payload.phone,
+      secondaryPhone: payload.secondaryPhone,
+      whatsappNumber: payload.whatsappNumber,
       governorate: payload.governorate,
       address: payload.address,
+      landmark: payload.landmark,
       paymentMethod: payload.paymentMethod,
       itemCount,
       totalAmount,
@@ -650,8 +668,11 @@ export default function App() {
       customerName: payload.customerName,
       customerEmail: (user.email || '').slice(0, 200),
       phone: payload.phone,
+      secondaryPhone: payload.secondaryPhone,
+      whatsappNumber: payload.whatsappNumber,
       governorate: payload.governorate,
       address: payload.address,
+      landmark: payload.landmark,
       paymentMethod: payload.paymentMethod,
       itemCount,
       totalAmount,
@@ -661,7 +682,7 @@ export default function App() {
       createdAt: serverTimestamp(),
     };
 
-    // Save to user orders & global orders for admin visibility
+    // Save to user orders & global orders for admin visibility + update saved profile
     if (profileReady) {
       const userOrderPath = `users/${user.uid}/orders/${orderId}`;
       try {
@@ -675,6 +696,37 @@ export default function App() {
         await setDoc(doc(db, 'orders', orderId), firestoreOrderPayload);
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, globalOrderPath);
+      }
+
+      try {
+        await updateDoc(doc(db, 'users', user.uid), {
+          displayName: payload.customerName,
+          phone: payload.phone,
+          secondaryPhone: payload.secondaryPhone,
+          whatsappNumber: payload.whatsappNumber,
+          governorate: payload.governorate,
+          address: payload.address,
+          landmark: payload.landmark,
+          profileCompleted: true,
+          updatedAt: serverTimestamp(),
+        });
+        setUserProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                displayName: payload.customerName,
+                phone: payload.phone,
+                secondaryPhone: payload.secondaryPhone,
+                whatsappNumber: payload.whatsappNumber,
+                governorate: payload.governorate,
+                address: payload.address,
+                landmark: payload.landmark,
+                profileCompleted: true,
+              }
+            : null
+        );
+      } catch {
+        // non-blocking profile sync
       }
     }
 
