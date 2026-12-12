@@ -121,7 +121,7 @@ service cloud.firestore {
         && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 50
         && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000
         && data.status in ['confirmed', 'preparing', 'delivered']
-        && data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 600
+        && data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 2000
         && data.bookIds is list && data.bookIds.size() >= 1 && data.bookIds.size() <= 50
         && (data.bookIds[0] is string && data.bookIds[0].size() <= 64)
         && data.createdAt is timestamp;
@@ -147,13 +147,17 @@ service cloud.firestore {
       allow delete: if isValidShortId(bookId) && isAdmin();
     }
 
-    // Global Store Orders (Owner Create/Read + Admin Read/Status Update)
+    // Global Store Orders (Guest or Signed-In Create + Admin-Only Read/Update/Delete)
     match /orders/{orderId} {
-      allow get: if isValidShortId(orderId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
-      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidShortId(orderId) && isAdmin();
+      allow list: if isAdmin();
       allow create: if isValidShortId(orderId)
-        && isSignedIn()
-        && isValidBookOrder(incoming(), request.auth.uid, orderId)
+        && (
+          (isSignedIn() && incoming().userId == request.auth.uid)
+          || (request.auth == null && incoming().userId is string && incoming().userId.matches('^guest_[a-zA-Z0-9_\\-]+$'))
+          || (request.auth != null && !isSignedIn() && incoming().userId == request.auth.uid)
+        )
+        && isValidBookOrder(incoming(), incoming().userId, orderId)
         && incoming().status == 'confirmed'
         && incoming().createdAt == request.time;
       allow update: if isValidShortId(orderId)
@@ -163,7 +167,7 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
-      allow delete: if false;
+      allow delete: if isValidShortId(orderId) && isAdmin();
     }
 
     match /admins/{adminId} {

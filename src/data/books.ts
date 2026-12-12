@@ -45,9 +45,148 @@ export const KOTOBYA_APP_ICON_IMAGE =
 export const KOTOBYA_LOGO_IMAGE =
   '/assets/aistudio/Gemini_Generated_Image_drb9mrdrb9mrdrb9_a2c75919.jpeg';
 
-export function buildOrderWhatsAppMessage(order: BookOrder): string {
+export interface ParsedOrderItem {
+  number: number;
+  title: string;
+  quantity: number;
+  unitPrice: number | null;
+  lineTotal: number | null;
+}
+
+export interface OrderPriceBreakdown {
+  items: ParsedOrderItem[];
+  booksSubtotal: number | null;
+  shippingFee: number | null;
+  totalAmount: number;
+}
+
+function findBookPriceInCatalog(
+  title: string,
+  catalogBooks: Book[]
+): number | null {
+  const normalized = title.trim().toLowerCase();
+  if (!normalized) return null;
+  const matched = catalogBooks.find(
+    (b) => b.title.trim().toLowerCase() === normalized
+  );
+  if (!matched) return null;
+  return matched.printPrice > 0 ? matched.printPrice : 150;
+}
+
+export function parseOrderItems(
+  order: BookOrder,
+  catalogBooks: Book[] = BOOKS_CATALOG
+): ParsedOrderItem[] {
+  const raw = (order.itemsSummary || '').trim();
+  if (!raw) return [];
+
+  // Prefer newline-separated numbered format, fallback to legacy ' | ' delimiter
+  const segments = raw.includes('\n')
+    ? raw
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : raw
+        .split(' | ')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+  return segments.map((segment, index) => {
+    // Pattern 1: "1. عنوان الكتاب — الكمية: 2 × 210 ج.م = 420 ج.م"
+    const richMatch = segment.match(
+      /^\s*(\d+)\.\s*(.+?)\s*(?:—|-)\s*الكمية:\s*(\d+)\s*×\s*(\d+(?:\.\d+)?)\s*(?:ج\.م|EGP)?\s*=\s*(\d+(?:\.\d+)?)\s*(?:ج\.م|EGP)?\s*$/
+    );
+    if (richMatch) {
+      const num = Number(richMatch[1]) || index + 1;
+      const title = richMatch[2].trim();
+      const quantity = Math.max(1, Number(richMatch[3]) || 1);
+      const unitPrice = Number(richMatch[4]);
+      const lineTotal = Number(richMatch[5]);
+      return {
+        number: num,
+        title,
+        quantity,
+        unitPrice: Number.isFinite(unitPrice) ? unitPrice : null,
+        lineTotal: Number.isFinite(lineTotal) ? lineTotal : null,
+      };
+    }
+
+    // Pattern 2: optional leading "1. " + optional trailing "(نسخة ورقية × 2)" or "(× 2)"
+    const withoutIndex = segment.replace(/^\s*\d+\.\s*/, '').trim();
+    const legacyMatch = withoutIndex.match(
+      /^(.*?)\s*\((?:[^×)]*×\s*)?(\d+)\)\s*$/
+    );
+    const title = (legacyMatch ? legacyMatch[1] : withoutIndex).trim();
+    const quantity = legacyMatch ? Math.max(1, Number(legacyMatch[2]) || 1) : 1;
+    const lookedUpPrice = findBookPriceInCatalog(title, catalogBooks);
+
+    return {
+      number: index + 1,
+      title: title || withoutIndex,
+      quantity,
+      unitPrice: lookedUpPrice,
+      lineTotal: lookedUpPrice !== null ? lookedUpPrice * quantity : null,
+    };
+  });
+}
+
+export function getOrderBreakdown(
+  order: BookOrder,
+  catalogBooks: Book[] = BOOKS_CATALOG
+): OrderPriceBreakdown {
+  const items = parseOrderItems(order, catalogBooks);
+  const allPriced =
+    items.length > 0 && items.every((item) => item.lineTotal !== null);
+
+  if (!allPriced) {
+    return {
+      items,
+      booksSubtotal: null,
+      shippingFee: null,
+      totalAmount: order.totalAmount,
+    };
+  }
+
+  const booksSubtotal = items.reduce(
+    (sum, item) => sum + (item.lineTotal ?? 0),
+    0
+  );
+  const shippingFee = Math.max(0, order.totalAmount - booksSubtotal);
+
+  return {
+    items,
+    booksSubtotal,
+    shippingFee,
+    totalAmount: order.totalAmount,
+  };
+}
+
+export function formatOrderItemsForWhatsApp(
+  order: BookOrder,
+  catalogBooks: Book[] = BOOKS_CATALOG
+): string {
+  const { items } = getOrderBreakdown(order, catalogBooks);
+  if (items.length === 0) return order.itemsSummary;
+
+  return items
+    .map((item) => {
+      if (item.unitPrice !== null && item.lineTotal !== null) {
+        return `${item.number}. ${item.title} (${item.quantity} × ${item.unitPrice} ${CURRENCY_LABEL} = ${item.lineTotal} ${CURRENCY_LABEL})`;
+      }
+      return `${item.number}. ${item.title} (الكمية: ${item.quantity})`;
+    })
+    .join('\n');
+}
+
+export function buildOrderWhatsAppMessage(
+  order: BookOrder,
+  catalogBooks: Book[] = BOOKS_CATALOG
+): string {
   const paymentText =
     order.paymentMethod === 'cod' ? 'الدفع عند الاستلام' : 'بطاقة إلكترونية';
+  const breakdown = getOrderBreakdown(order, catalogBooks);
+  const formattedItems = formatOrderItemsForWhatsApp(order, catalogBooks);
+
   return [
     '📚 *طلب جديد من متجر كتبيا (KOTOBYA)*',
     `رقم الطلب: #${order.orderId}`,
@@ -62,21 +201,99 @@ export function buildOrderWhatsAppMessage(order: BookOrder): string {
     `العنوان بالكامل: ${order.address}`,
     order.landmark ? `علامة مميزة للمنزل: ${order.landmark}` : null,
     `──────────────────`,
-    `📖 *تفاصيل الكتب:*`,
-    order.itemsSummary,
+    `📖 *الكتب المطلوبة (${order.itemCount}):*`,
+    formattedItems,
     `──────────────────`,
     `💳 وسيلة الدفع: ${paymentText}`,
-    `📦 عدد الكتب: ${order.itemCount}`,
-    `💰 *الإجمالي: ${order.totalAmount} ${CURRENCY_LABEL}*`,
+    breakdown.booksSubtotal !== null
+      ? `💵 مجموع الكتب: ${breakdown.booksSubtotal} ${CURRENCY_LABEL}`
+      : null,
+    breakdown.shippingFee !== null
+      ? `🚚 الشحن: ${
+          breakdown.shippingFee === 0
+            ? 'مجاني'
+            : `${breakdown.shippingFee} ${CURRENCY_LABEL}`
+        }`
+      : null,
+    `💰 *الإجمالي النهائي: ${order.totalAmount} ${CURRENCY_LABEL}*`,
     `🌐 ${KOTOBYA_SITE_URL}`,
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-export function buildOrderWhatsAppUrl(order: BookOrder): string {
-  const text = encodeURIComponent(buildOrderWhatsAppMessage(order));
+export function normalizeEgyptWhatsApp(rawPhone: string): string {
+  const digits = rawPhone.replace(/[^0-9]/g, '');
+  if (!digits) return KOTOBYA_WHATSAPP_INTL;
+  if (digits.startsWith('20')) return digits;
+  if (digits.startsWith('0')) return `2${digits}`;
+  return digits;
+}
+
+export function buildOrderWhatsAppUrl(
+  order: BookOrder,
+  catalogBooks: Book[] = BOOKS_CATALOG
+): string {
+  const text = encodeURIComponent(
+    buildOrderWhatsAppMessage(order, catalogBooks)
+  );
   return `https://wa.me/${KOTOBYA_WHATSAPP_INTL}?text=${text}`;
+}
+
+export function buildCustomerConfirmationWhatsAppMessage(
+  order: BookOrder,
+  catalogBooks: Book[] = BOOKS_CATALOG
+): string {
+  const paymentText =
+    order.paymentMethod === 'cod'
+      ? 'الدفع عند الاستلام'
+      : 'بطاقة / محفظة إلكترونية';
+  const breakdown = getOrderBreakdown(order, catalogBooks);
+  const formattedItems = formatOrderItemsForWhatsApp(order, catalogBooks);
+
+  return [
+    `أهلاً بك يا أ/ *${order.customerName}* في متجر *كتبيا (KOTOBYA)* 📚`,
+    `تم تأكيد طلبك بنجاح برقم: *#${order.orderId}*`,
+    `──────────────────`,
+    `📖 *الكتب المطلوبة:*`,
+    formattedItems,
+    breakdown.booksSubtotal !== null
+      ? `💵 مجموع الكتب: ${breakdown.booksSubtotal} ${CURRENCY_LABEL}`
+      : null,
+    breakdown.shippingFee !== null
+      ? `🚚 الشحن: ${
+          breakdown.shippingFee === 0
+            ? 'مجاني'
+            : `${breakdown.shippingFee} ${CURRENCY_LABEL}`
+        }`
+      : null,
+    `💰 *الإجمالي النهائي:* ${order.totalAmount} ${CURRENCY_LABEL}`,
+    `💳 *وسيلة الدفع:* ${paymentText}`,
+    `──────────────────`,
+    `📍 *بيانات التوصيل المسجلة:*`,
+    `المحافظة: ${order.governorate}`,
+    `العنوان: ${order.address}`,
+    order.landmark ? `علامة مميزة: ${order.landmark}` : null,
+    `الهاتف: ${order.phone}${order.secondaryPhone ? ` / ${order.secondaryPhone}` : ''}`,
+    `──────────────────`,
+    `شكراً لاختيارك كتبيا — سيتواصل معك مندوب الشحن قبل الوصول.`,
+    `${KOTOBYA_SITE_URL}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function buildCustomerWhatsAppConfirmUrl(
+  order: BookOrder,
+  catalogBooks: Book[] = BOOKS_CATALOG
+): string {
+  const targetNumber = normalizeEgyptWhatsApp(
+    order.whatsappNumber || order.phone
+  );
+  const text = encodeURIComponent(
+    buildCustomerConfirmationWhatsAppMessage(order, catalogBooks)
+  );
+  return `https://wa.me/${targetNumber}?text=${text}`;
 }
 
 export const BOOKS_CATALOG: Book[] = [
@@ -233,8 +450,8 @@ export const BOOKS_CATALOG: Book[] = [
     ebookPrice: 0,
     printPrice: 150,
     bundlePrice: 150,
-    isFreeEbook: true,
-    editorialNote: 'نسخة رقمية مجانية',
+    isFreeEbook: false,
+    editorialNote: 'اختيار القراء',
     coverImage: '/src/assets/images/book_cover_quiet_mornings_1796690978376.jpg',
     synopsis:
       'دليل عملي هادئ لإدارة الوقت، استعادة التركيز العميق، وبناء روتين صباحي متوازن بعيداً عن تشتت الإشعارات.',
@@ -270,8 +487,8 @@ export const BOOKS_CATALOG: Book[] = [
     ebookPrice: 0,
     printPrice: 120,
     bundlePrice: 120,
-    isFreeEbook: true,
-    editorialNote: 'قراءة مجانية للأطفال',
+    isFreeEbook: false,
+    editorialNote: 'الأكثر مبيعاً للأطفال',
     svgCover: {
       bgHex: '#172A3D',
       accentHex: '#E29B35',
@@ -378,8 +595,8 @@ export const BOOK_CATEGORIES: Array<'الكل' | Book['category']> = [
 
 export function getFormatPrice(book: Book, format: 'ebook' | 'print' | 'both'): number {
   if (format === 'ebook') return book.ebookPrice;
-  if (format === 'print') return book.printPrice;
-  return book.bundlePrice;
+  if (format === 'print') return book.printPrice > 0 ? book.printPrice : 150;
+  return book.bundlePrice > 0 ? book.bundlePrice : 150;
 }
 
 export function getFormatLabel(format: 'ebook' | 'print' | 'both'): string {

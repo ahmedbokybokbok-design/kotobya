@@ -277,7 +277,7 @@
         "itemsSummary": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 600
+          "maxLength": 2000
         },
         "bookIds": {
           "type": "array"

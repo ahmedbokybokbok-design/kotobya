@@ -13,8 +13,8 @@ import {
 import {
   CURRENCY_LABEL,
   EGYPT_GOVERNORATES,
-  getFormatLabel,
   getFormatPrice,
+  getOrderBreakdown,
 } from '../data/books';
 import { BookOrder, CartItem, UserProfile } from '../types/book';
 import { BookCover } from './BookCover';
@@ -22,7 +22,6 @@ import { BookCover } from './BookCover';
 interface CartDrawerProps {
   isOpen: boolean;
   items: CartItem[];
-  isSignedIn: boolean;
   userProfile: UserProfile | null;
   onClose: () => void;
   onUpdateQuantity: (bookId: string, format: CartItem['format'], delta: number) => void;
@@ -37,21 +36,16 @@ interface CartDrawerProps {
     landmark: string;
     paymentMethod: 'cod' | 'card';
   }) => Promise<BookOrder | null>;
-  onOpenLibrary: () => void;
-  onRequestSignIn: () => void;
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   isOpen,
   items,
-  isSignedIn,
   userProfile,
   onClose,
   onUpdateQuantity,
   onRemoveItem,
   onSubmitOrder,
-  onOpenLibrary,
-  onRequestSignIn,
 }) => {
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
@@ -93,14 +87,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   if (!isOpen) return null;
 
-  const hasPrintItems = items.some(
-    (item) => item.format === 'print' || item.format === 'both'
-  );
   const subtotal = items.reduce(
-    (sum, item) => sum + getFormatPrice(item.book, item.format) * item.quantity,
+    (sum, item) => sum + getFormatPrice(item.book, 'print') * item.quantity,
     0
   );
-  const shippingFee = hasPrintItems && subtotal > 0 && subtotal < 500 ? 45 : 0;
+  const shippingFee = subtotal > 0 && subtotal < 500 ? 45 : 0;
   const totalAmount = subtotal + shippingFee;
 
   const handleCheckout = async (e: React.FormEvent) => {
@@ -114,11 +105,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     const trimmedAddress = address.trim();
     const trimmedLandmark = landmark.trim();
 
-    if (!isSignedIn) {
-      setFormError('يرجى تسجيل الدخول بحساب Google أولاً لإتمام الطلب وحفظه في حسابك.');
-      return;
-    }
-
     if (trimmedName.length < 2 || trimmedName.length > 100) {
       setFormError('يرجى إدخال الاسم الكامل (حرفين على الأقل).');
       return;
@@ -128,11 +114,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       return;
     }
     if (trimmedSecondaryPhone.length < 8 || trimmedSecondaryPhone.length > 30) {
-      setFormError('يرجى إدخال رقم الهاتف الاحتياطي بشكل صحيح (رقمين مختلفين أو رقم بديل).');
+      setFormError('يرجى إدخال رقم الهاتف الاحتياطي بشكل صحيح.');
       return;
     }
     if (trimmedWhatsapp.length < 8 || trimmedWhatsapp.length > 30) {
-      setFormError('يرجى إدخال رقم الواتساب بشكل صحيح للتواصل معك.');
+      setFormError('يرجى إدخال رقم الواتساب بشكل صحيح.');
       return;
     }
     if (trimmedAddress.length < 8 || trimmedAddress.length > 300) {
@@ -154,7 +140,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         governorate,
         address: trimmedAddress.slice(0, 300),
         landmark: trimmedLandmark.slice(0, 160),
-        paymentMethod: hasPrintItems ? paymentMethod : 'card',
+        paymentMethod,
       });
       if (order) {
         setConfirmedOrder(order);
@@ -206,14 +192,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <CheckCircle2 className="w-8 h-8" />
               </div>
               <h3 className="font-serif-editorial text-2xl font-bold text-[#172A3D]">
-                تم تأكيد طلبك بنجاح
+                تم استلام طلبك بنجاح
               </h3>
               <p className="mt-2 text-sm text-[#515C69] leading-relaxed">
-                تم استلام طلبك رقم{' '}
+                رقم الطلب{' '}
                 <span className="font-mono-tabular font-semibold text-[#172A3D]" dir="ltr">
                   #{confirmedOrder.orderId}
                 </span>{' '}
-                بنجاح، وسيتواصل معك فريق كتبيا لتأكيد موعد الشحن والتسليم.
+                — تم تسجيل طلبك بنجاح وسيتواصل معك فريق كتبيا لتأكيد الشحن والموعد.
               </p>
 
               <div className="mt-6 bg-white border border-[#E7E1D6] rounded-2xl p-4 text-right text-xs space-y-2.5 shadow-2xs">
@@ -258,8 +244,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                 )}
                 <div className="pt-2.5 border-t border-[#E7E1D6] text-[#172A3D]">
-                  <span className="text-[#515C69] block mb-1">الكتب المطلوبة:</span>
-                  <p className="leading-relaxed font-medium">{confirmedOrder.itemsSummary}</p>
+                  <span className="text-[#515C69] block mb-1.5">الكتب المطلوبة:</span>
+                  <ol className="space-y-1.5">
+                    {getOrderBreakdown(confirmedOrder).items.map((item) => (
+                      <li
+                        key={`receipt-${item.number}-${item.title}`}
+                        className="flex items-start justify-between gap-2 text-xs"
+                      >
+                        <span className="font-medium text-[#172A3D] leading-relaxed">
+                          {item.number}. {item.title}{' '}
+                          <span className="text-[#515C69] font-mono-tabular">
+                            ({item.quantity} × {item.unitPrice ?? '—'} {CURRENCY_LABEL})
+                          </span>
+                        </span>
+                        {item.lineTotal !== null && (
+                          <span className="font-mono-tabular font-semibold text-[#172A3D] shrink-0">
+                            {item.lineTotal} {CURRENCY_LABEL}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
                 </div>
                 <div className="flex justify-between pt-2.5 border-t border-[#E7E1D6] text-sm">
                   <span className="font-semibold text-[#172A3D]">الإجمالي</span>
@@ -271,13 +276,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  handleClose();
-                  onOpenLibrary();
-                }}
+                onClick={handleClose}
                 className="mt-5 w-full min-h-[46px] py-3 bg-[#172A3D] text-[#FAF8F3] text-sm font-semibold rounded-xl hover:bg-[#11202F] transition-colors"
               >
-                انتقل إلى مكتبتي للقراءة
+                مواصلة التسوق
               </button>
             </div>
           ) : items.length === 0 ? (
@@ -287,7 +289,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 سلة المشتريات فارغة
               </p>
               <p className="mt-2 text-sm text-[#515C69]">
-                أضف كتباً ورقية أو إلكترونية من المتجر للبدء في القراءة أو الشحن.
+                تصفح المتجر وأضف الكتب التي ترغب في شرائها لتصلك حتى باب المنزل.
               </p>
             </div>
           ) : (
@@ -295,7 +297,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {/* Itemized List */}
               <ul className="divide-y divide-[#E7E1D6] bg-white border border-[#E7E1D6] rounded-2xl px-4">
                 {items.map((item) => {
-                  const unitPrice = getFormatPrice(item.book, item.format);
+                  const unitPrice = getFormatPrice(item.book, 'print');
                   return (
                     <li key={`${item.book.id}-${item.format}`} className="py-4 flex gap-4">
                       <div className="w-16 h-22 rounded-lg overflow-hidden border border-[#E7E1D6] shrink-0">
@@ -306,7 +308,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           {item.book.title}
                         </h3>
                         <p className="text-xs text-[#515C69] mt-0.5">
-                          {getFormatLabel(item.format)} ·{' '}
+                          نسخة ورقية ·{' '}
                           <span className="font-mono-tabular font-semibold text-[#172A3D]">
                             {unitPrice} {CURRENCY_LABEL}
                           </span>
@@ -350,23 +352,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 })}
               </ul>
 
-              {/* Google Sign-In Gate */}
-              {!isSignedIn && (
-                <div className="p-4 rounded-xl bg-white border border-[#D89A34] flex items-center justify-between gap-3">
-                  <p className="text-xs text-[#172A3D] font-medium">
-                    سجّل دخولك بحساب Google لحفظ بياناتك وإتمام الطلب بسهولة.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onRequestSignIn}
-                    className="px-3.5 py-2 min-h-[40px] rounded-lg bg-[#172A3D] text-[#FAF8F3] text-xs font-semibold hover:bg-[#11202F] whitespace-nowrap shrink-0"
-                  >
-                    دخول بجوجل
-                  </button>
-                </div>
-              )}
-
-              {/* Professional Structured Customer Info & Delivery Form */}
+              {/* Direct Guest Checkout Form — No Login Required */}
               <form id="checkout-form" onSubmit={handleCheckout} className="space-y-4">
                 {/* Card 1: Personal & Contact Numbers */}
                 <div className="bg-white border border-[#E7E1D6] rounded-2xl p-4 space-y-3.5">
@@ -377,7 +363,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <div>
                       <h3 className="text-xs font-bold text-[#172A3D]">بيانات العميل والتواصل</h3>
                       <p className="text-[11px] text-[#515C69]">
-                        يرجى إدخال رقمين للتواصل ورقم الواتساب لضمان سرعة التسليم
+                        اطلب مباشرة دون تسجيل حساب — أدخل رقمين للتواصل ورقم الواتساب
                       </p>
                     </div>
                   </div>
@@ -393,7 +379,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       maxLength={100}
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="الاسم الثلاثي كما في البطاقة"
+                      placeholder="الاسم الثلاثي"
                       className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm text-[#172A3D] focus:outline-none focus:border-[#172A3D]"
                     />
                   </div>
@@ -443,7 +429,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label htmlFor="checkout-whatsapp" className="text-xs font-medium text-[#515C69]">
-                        رقم الواتساب *
+                        رقم الواتساب (لاستلام رسالة التأكيد) *
                       </label>
                       {phone.trim().length >= 8 && whatsappNumber !== phone && (
                         <button
@@ -541,11 +527,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('cod')}
-                      disabled={!hasPrintItems}
                       className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
-                        !hasPrintItems
-                          ? 'border-[#E7E1D6] text-[#B5AFA4] opacity-50 cursor-not-allowed'
-                          : paymentMethod === 'cod'
+                        paymentMethod === 'cod'
                           ? 'border-[#172A3D] bg-[#172A3D] text-[#FAF8F3]'
                           : 'border-[#E7E1D6] bg-white text-[#515C69]'
                       }`}
@@ -556,7 +539,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       type="button"
                       onClick={() => setPaymentMethod('card')}
                       className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
-                        paymentMethod === 'card' || !hasPrintItems
+                        paymentMethod === 'card'
                           ? 'border-[#172A3D] bg-[#172A3D] text-[#FAF8F3]'
                           : 'border-[#E7E1D6] bg-white text-[#515C69]'
                       }`}
@@ -586,7 +569,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </span>
             </div>
             <div className="flex justify-between text-xs text-[#515C69]">
-              <span>الشحن الورقي {hasPrintItems && subtotal < 500 ? '(مجاني فوق 500 ج.م)' : ''}</span>
+              <span>الشحن {subtotal < 500 ? '(مجاني فوق 500 ج.م)' : ''}</span>
               <span className="font-mono-tabular">
                 {shippingFee === 0 ? 'مجاني' : `${shippingFee} ${CURRENCY_LABEL}`}
               </span>

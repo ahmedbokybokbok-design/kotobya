@@ -21,9 +21,9 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'كتبيا | KOTOBYA — متجر كتب وتطبيق قراءة',
+          name: 'كتبيا | KOTOBYA — متجر بيع الكتب الورقية',
           short_name: 'كتبيا',
-          description: 'كل أنواع الكتب في مكان واحد: روايات، كتب علمية، كتب أطفال، تاريخ، وتنمية ذاتية.',
+          description: 'متجر لبيع الكتب الورقية وتوصيلها لجميع المحافظات.',
           theme_color: '#172A3D',
           background_color: '#FAF8F3',
           display: 'standalone',

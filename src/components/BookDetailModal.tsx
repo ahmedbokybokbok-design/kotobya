@@ -1,42 +1,28 @@
 import React, { useState } from 'react';
-import { BookOpen, Check, ShoppingBag, X } from 'lucide-react';
-import { getFormatLabel, getFormatPrice } from '../data/books';
+import { Check, ShoppingBag, Truck, X } from 'lucide-react';
+import { CURRENCY_LABEL } from '../data/books';
 import { Book, BookFormat } from '../types/book';
 import { BookCover } from './BookCover';
 
 interface BookDetailModalProps {
   book: Book | null;
-  isOwnedInLibrary: boolean;
   onClose: () => void;
   onAddToCart: (book: Book, format: BookFormat) => void;
-  onOpenReader: (book: Book, previewOnly: boolean) => void;
-  onClaimFreeBook: (book: Book) => void;
 }
 
 export const BookDetailModal: React.FC<BookDetailModalProps> = ({
   book,
-  isOwnedInLibrary,
   onClose,
   onAddToCart,
-  onOpenReader,
-  onClaimFreeBook,
 }) => {
-  const [selectedFormat, setSelectedFormat] = useState<BookFormat>('ebook');
   const [justAdded, setJustAdded] = useState(false);
 
   if (!book) return null;
 
-  const activePrice = getFormatPrice(book, selectedFormat);
-  const canReadFull = isOwnedInLibrary || (book.isFreeEbook && selectedFormat === 'ebook');
+  const printPrice = book.printPrice > 0 ? book.printPrice : 150;
 
-  const handlePrimaryAction = () => {
-    if (book.isFreeEbook && selectedFormat === 'ebook') {
-      onClaimFreeBook(book);
-      onOpenReader(book, false);
-      onClose();
-      return;
-    }
-    onAddToCart(book, selectedFormat);
+  const handleAddPrintBook = () => {
+    onAddToCart(book, 'print');
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1600);
   };
@@ -49,7 +35,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
       aria-labelledby="book-detail-title"
     >
       <div className="w-full lg:max-w-4xl max-h-[92vh] overflow-y-auto bg-white border border-[#EBE8E1] rounded-t-3xl lg:rounded-2xl shadow-2xl">
-        {/* Mobile grab handle */}
+        {/* Top Bar */}
         <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-[#EBE8E1] px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs text-[#5A606B]">
             <span>{book.category}</span>
@@ -69,20 +55,22 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
         </div>
 
         <div className="p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Sticky Cover Column */}
+          {/* Cover Column */}
           <div className="lg:col-span-5 lg:sticky lg:top-20">
             <div className="aspect-[3/4] w-full max-w-[260px] lg:max-w-none mx-auto rounded-xl overflow-hidden border border-[#EBE8E1]">
               <BookCover book={book} className="w-full h-full" />
             </div>
-            <div className="mt-4 flex items-center justify-between text-xs text-[#5A606B] px-1">
-              <span>ردمك (ISBN)</span>
-              <span className="font-mono-tabular" dir="ltr">
-                {book.isbn}
-              </span>
-            </div>
+            {book.isbn && (
+              <div className="mt-4 flex items-center justify-between text-xs text-[#5A606B] px-1">
+                <span>ردمك (ISBN)</span>
+                <span className="font-mono-tabular" dir="ltr">
+                  {book.isbn}
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* Contiguous Purchase & Content Column */}
+          {/* Physical Purchase Column */}
           <div className="lg:col-span-7 flex flex-col">
             <h2
               id="book-detail-title"
@@ -94,110 +82,48 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
 
             <p className="mt-5 text-[15px] text-[#2A303B] leading-relaxed">{book.synopsis}</p>
 
-            {/* Format Selector */}
+            {/* Physical Book Price Card */}
             <div className="mt-6 pt-6 border-t border-[#EBE8E1]">
-              <p className="text-xs font-semibold text-[#5A606B] mb-3">اختر صيغة الاقتناء</p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {(['ebook', 'print', 'both'] as BookFormat[]).map((fmt) => {
-                  const price = getFormatPrice(book, fmt);
-                  const active = selectedFormat === fmt;
-                  return (
-                    <button
-                      key={fmt}
-                      type="button"
-                      onClick={() => setSelectedFormat(fmt)}
-                      className={`text-right p-3.5 rounded-xl border transition-colors min-h-[44px] ${
-                        active
-                          ? 'border-[#172A3D] bg-[#172A3D]/5 text-[#14181F]'
-                          : 'border-[#EBE8E1] bg-[#F6F5F2]/60 text-[#5A606B] hover:border-[#CBC5B9]'
-                      }`}
-                    >
-                      <div className="text-xs font-semibold text-[#14181F] whitespace-nowrap">
-                        {getFormatLabel(fmt)}
-                      </div>
-                      <div className="mt-1 font-mono-tabular text-sm font-bold text-[#172A3D]">
-                        {price === 0 ? 'مجاني' : `${price} ج.م`}
-                      </div>
-                    </button>
-                  );
-                })}
+              <div className="p-4 rounded-xl border border-[#172A3D]/20 bg-[#FAF8F3] flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-xs font-semibold text-[#172A3D]">
+                    كتاب ورقي مطبوع (شحن لجميع المحافظات)
+                  </div>
+                  <div className="text-[11px] text-[#5A606B] mt-1 inline-flex items-center gap-1.5">
+                    <Truck className="w-3.5 h-3.5 text-[#C45127]" />
+                    <span>توصيل لباب المنزل — والدفع عند الاستلام متاح</span>
+                  </div>
+                </div>
+                <div className="font-mono-tabular text-xl font-bold text-[#C45127] whitespace-nowrap">
+                  {printPrice} {CURRENCY_LABEL}
+                </div>
               </div>
             </div>
 
-            {/* Primary Actions */}
-            <div className="mt-6 flex flex-col sm:flex-row gap-3">
-              {isOwnedInLibrary ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenReader(book, false);
-                    onClose();
-                  }}
-                  className="flex-1 min-h-[48px] px-5 py-3 rounded-xl bg-[#172A3D] text-white text-sm font-semibold hover:bg-[#162C49] transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
-                >
-                  <BookOpen className="w-4 h-4 shrink-0" />
-                  <span>موجود في مكتبتك — اقرأ الآن</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handlePrimaryAction}
-                  className="flex-1 min-h-[48px] px-5 py-3 rounded-xl bg-[#172A3D] text-white text-sm font-semibold hover:bg-[#162C49] transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
-                >
-                  {justAdded ? (
-                    <>
-                      <Check className="w-4 h-4 shrink-0" />
-                      <span>تمت الإضافة للسلة</span>
-                    </>
-                  ) : canReadFull ? (
-                    <>
-                      <BookOpen className="w-4 h-4 shrink-0" />
-                      <span>أضف لمكتبتك واقرأ مجاناً</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShoppingBag className="w-4 h-4 shrink-0" />
-                      <span>
-                        أضف للسلة — <span className="font-mono-tabular">{activePrice} ج.م</span>
+            {/* Primary Add to Cart Action */}
+            <div className="mt-6">
+              <button
+                type="button"
+                onClick={handleAddPrintBook}
+                className="w-full min-h-[50px] px-6 py-3 rounded-xl bg-[#172A3D] text-white text-sm font-semibold hover:bg-[#162C49] transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                {justAdded ? (
+                  <>
+                    <Check className="w-4 h-4 text-[#D89A34] shrink-0" />
+                    <span>تمت الإضافة إلى السلة</span>
+                  </>
+                ) : (
+                  <>
+                    <ShoppingBag className="w-4 h-4 text-[#D89A34] shrink-0" />
+                    <span>
+                      أضف الكتاب للسلة —{' '}
+                      <span className="font-mono-tabular">
+                        {printPrice} {CURRENCY_LABEL}
                       </span>
-                    </>
-                  )}
-                </button>
-              )}
-
-              {!isOwnedInLibrary && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenReader(book, !book.isFreeEbook);
-                    onClose();
-                  }}
-                  className="min-h-[48px] px-5 py-3 rounded-xl border border-[#DBD6CC] bg-white text-[#14181F] text-sm font-medium hover:bg-[#F6F5F2] transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
-                >
-                  <BookOpen className="w-4 h-4 shrink-0" />
-                  <span>{book.isFreeEbook ? 'قراءة مباشرة' : 'معاينة الفصل الأول'}</span>
-                </button>
-              )}
-            </div>
-
-            {/* Chapters Preview */}
-            <div className="mt-8 pt-6 border-t border-[#EBE8E1]">
-              <h3 className="text-sm font-semibold text-[#14181F] mb-3">فهرس الفصول المتاحة</h3>
-              <ul className="divide-y divide-[#EBE8E1]">
-                {book.chapters.map((chapter, idx) => (
-                  <li key={chapter.index} className="py-3 flex items-center justify-between gap-4 text-sm">
-                    <span className="text-[#14181F]">
-                      <span className="font-mono-tabular text-[#5A606B] ml-2">
-                        {String(idx + 1).padStart(2, '0')}.
-                      </span>
-                      {chapter.title}
                     </span>
-                    <span className="text-xs text-[#5A606B] font-mono-tabular whitespace-nowrap shrink-0">
-                      {chapter.readMinutes} د قراءة
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>

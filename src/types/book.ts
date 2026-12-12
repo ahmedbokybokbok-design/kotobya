@@ -42,6 +42,7 @@ export interface Book {
   synopsis: string;
   chapters: BookChapter[];
   isFromCloud?: boolean;
+  createdAtMs?: number;
 }
 
 export interface CartItem {

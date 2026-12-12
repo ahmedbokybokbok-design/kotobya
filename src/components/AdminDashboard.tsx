@@ -1,15 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Bell,
+  BellRing,
   BookPlus,
+  Check,
+  CheckCheck,
   CheckCircle2,
+  Copy,
   Download,
   FileSpreadsheet,
   KeyRound,
   Library,
   LogOut,
+  MapPin,
   MessageCircle,
   PackageCheck,
+  Phone,
   Search,
   ShieldAlert,
   Trash2,
@@ -23,14 +30,8 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
-  collection,
   deleteDoc,
   doc,
-  getDoc,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -46,12 +47,17 @@ import {
 } from '../firebase';
 import {
   ADMIN_EMAIL,
+  BOOKS_CATALOG,
   BOOK_CATEGORIES,
   CURRENCY_LABEL,
   KOTOBYA_LOGO_IMAGE,
+  buildCustomerConfirmationWhatsAppMessage,
+  buildCustomerWhatsAppConfirmUrl,
   buildOrderWhatsAppUrl,
+  getOrderBreakdown,
 } from '../data/books';
 import { Book, BookCategory, BookOrder } from '../types/book';
+import { NotificationPermissionStatus } from '../utils/notifications';
 
 type AdminTab = 'single' | 'excel' | 'catalog' | 'orders';
 
@@ -79,7 +85,16 @@ interface ParsedExcelRow {
 
 interface AdminDashboardProps {
   user: User | null;
+  isAuthorizedAdmin: boolean;
   cloudBooks: Book[];
+  adminOrders: BookOrder[];
+  ordersLoading: boolean;
+  requestedTab?: AdminTab;
+  unseenOrderIds: Set<string>;
+  notificationPermission: NotificationPermissionStatus;
+  onEnableAdminNotifications: () => Promise<void>;
+  onTestAdminNotification: () => Promise<void>;
+  onMarkOrdersSeen: () => void;
   onClose: () => void;
 }
 
@@ -115,11 +130,31 @@ function normalizeCategory(raw: unknown): BookCategory {
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   user,
+  isAuthorizedAdmin,
   cloudBooks,
+  adminOrders,
+  ordersLoading,
+  requestedTab,
+  unseenOrderIds,
+  notificationPermission,
+  onEnableAdminNotifications,
+  onTestAdminNotification,
+  onMarkOrdersSeen,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTab>('single');
-  const [isAdminDoc, setIsAdminDoc] = useState(false);
+  const [activeTab, setActiveTab] = useState<AdminTab>(requestedTab || 'orders');
+
+  const allLookupBooks = useMemo(
+    () => [...cloudBooks, ...BOOKS_CATALOG],
+    [cloudBooks]
+  );
+
+  // Sync external tab request (e.g. clicking an order notification toast)
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
 
   // Login form state (User/Email + Password)
   const [loginEmail, setLoginEmail] = useState('');
@@ -135,15 +170,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [year, setYear] = useState(2026);
   const [pages, setPages] = useState(240);
   const [isbn, setIsbn] = useState('');
-  const [ebookPrice, setEbookPrice] = useState(95);
   const [printPrice, setPrintPrice] = useState(200);
-  const [bundlePrice, setBundlePrice] = useState(250);
-  const [isFreeEbook, setIsFreeEbook] = useState(false);
   const [editorialNote, setEditorialNote] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
   const [synopsis, setSynopsis] = useState('');
-  const [sampleChapterTitle, setSampleChapterTitle] = useState('الفصل الأول');
-  const [sampleChapterBody, setSampleChapterBody] = useState('');
   const [singleSaving, setSingleSaving] = useState(false);
   const [singleFeedback, setSingleFeedback] = useState('');
 
@@ -155,58 +185,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Catalog & Orders state
   const [catalogSearch, setCatalogSearch] = useState('');
-  const [adminOrders, setAdminOrders] = useState<BookOrder[]>([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
 
-  // Check admins/{uid} doc if email != ADMIN_EMAIL
-  useEffect(() => {
-    if (!user) {
-      setIsAdminDoc(false);
-      return;
-    }
-    if (user.email === ADMIN_EMAIL) {
-      setIsAdminDoc(true);
-      return;
-    }
-    let active = true;
-    getDoc(doc(db, 'admins', user.uid))
-      .then((snap) => {
-        if (active) setIsAdminDoc(snap.exists());
-      })
-      .catch(() => {
-        if (active) setIsAdminDoc(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [user?.uid, user?.email]);
-
-  const isAuthorizedAdmin =
-    !!user && user.emailVerified && (user.email === ADMIN_EMAIL || isAdminDoc);
-
-  // Load all orders when authorized admin views orders tab
-  useEffect(() => {
-    if (!isAuthorizedAdmin) return;
-    setOrdersLoading(true);
-    const ordersPath = 'orders';
-    const q = query(
-      collection(db, ordersPath),
-      orderBy('createdAt', 'desc'),
-      limit(50)
-    );
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        setAdminOrders(snap.docs.map((d) => d.data() as BookOrder));
-        setOrdersLoading(false);
-      },
-      (err) => {
-        setOrdersLoading(false);
-        handleFirestoreError(err, OperationType.LIST, ordersPath);
-      }
-    );
-    return unsub;
-  }, [isAuthorizedAdmin]);
+  const pendingOrdersCount = useMemo(
+    () => adminOrders.filter((ord) => ord.status !== 'delivered').length,
+    [adminOrders]
+  );
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -242,8 +227,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const cleanTitle = title.trim().slice(0, 160);
     const cleanAuthor = author.trim().slice(0, 100);
     const cleanSynopsis = synopsis.trim().slice(0, 1500);
-    const cleanChapTitle = (sampleChapterTitle.trim() || 'الفصل الأول').slice(0, 160);
-    const cleanChapBody = (sampleChapterBody.trim() || cleanSynopsis).slice(0, 8000);
 
     if (!cleanTitle || !cleanAuthor || !cleanSynopsis) {
       setSingleFeedback('يرجى إدخال عنوان الكتاب واسم المؤلف والنبذة.');
@@ -264,15 +247,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         year: Math.min(2100, Math.max(1900, Math.round(Number(year) || 2026))),
         pages: Math.min(5000, Math.max(1, Math.round(Number(pages) || 200))),
         isbn: isbn.trim().slice(0, 40),
-        ebookPrice: isFreeEbook ? 0 : Math.min(10000, Math.max(0, Number(ebookPrice) || 0)),
+        ebookPrice: 0,
         printPrice: Math.min(10000, Math.max(0, Number(printPrice) || 0)),
-        bundlePrice: Math.min(20000, Math.max(0, Number(bundlePrice) || 0)),
-        isFreeEbook,
+        bundlePrice: Math.min(10000, Math.max(0, Number(printPrice) || 0)),
+        isFreeEbook: false,
         editorialNote: editorialNote.trim().slice(0, 60),
         coverUrl: coverUrl.trim().slice(0, 500),
         synopsis: cleanSynopsis,
-        sampleChapterTitle: cleanChapTitle,
-        sampleChapterBody: cleanChapBody,
+        sampleChapterTitle: 'نبذة عن الكتاب',
+        sampleChapterBody: cleanSynopsis,
         createdBy: user.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -285,7 +268,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setEditorialNote('');
       setCoverUrl('');
       setSynopsis('');
-      setSampleChapterBody('');
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, bookPath);
     } finally {
@@ -303,16 +285,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         year: 2026,
         pages: 280,
         isbn: '978-977-00-101-2',
-        ebookPrice: 90,
         printPrice: 210,
-        bundlePrice: 260,
-        isFreeEbook: 'false',
         editorialNote: 'إصدار جديد',
         coverUrl: '',
         synopsis: 'دراسة تاريخية مشوقة عن الحياة الثقافية والمكتبات في الأندلس.',
-        sampleChapterTitle: 'الفصل الأول: مكتبات الوراقين',
-        sampleChapterBody:
-          'كانت أسواق الكتب في قرطبة مقصد الباحثين والقرّاء من مختلف الأقطار، حيث تجتمع المخطوطات النادرة في كل فن وعلم.',
       },
     ];
     const ws = XLSX.utils.json_to_sheet(sampleRows);
@@ -358,20 +334,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const rawYear = Number(row.year ?? row['السنة'] ?? 2026);
         const rawPages = Number(row.pages ?? row['الصفحات'] ?? 200);
         const rawIsbn = String(row.isbn ?? row['ردمك'] ?? '').trim();
-        const rawEbook = Number(
-          row.ebookPrice ?? row['السعر_الإلكتروني'] ?? row['سعر الكتروني'] ?? 0
-        );
         const rawPrint = Number(
-          row.printPrice ?? row['السعر_الورقي'] ?? row['سعر ورقي'] ?? 150
+          row.printPrice ?? row['السعر_الورقي'] ?? row['السعر'] ?? row['سعر ورقي'] ?? 150
         );
-        const rawBundle = Number(
-          row.bundlePrice ?? row['سعر_الحزمة'] ?? rawEbook + rawPrint
-        );
-        const freeFlagRaw = String(
-          row.isFreeEbook ?? row['مجاني'] ?? ''
-        ).toLowerCase();
-        const freeFlag =
-          freeFlagRaw === 'true' || freeFlagRaw === '1' || freeFlagRaw === 'نعم' || rawEbook === 0;
+        const cleanPrint = Math.min(10000, Math.max(1, rawPrint || 150));
         const rawNote = String(row.editorialNote ?? row['ملاحظة'] ?? '').trim();
         const rawCover = String(
           row.coverUrl ?? row['رابط_الغلاف'] ?? ''
@@ -411,10 +377,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           year: Math.min(2100, Math.max(1900, Math.round(rawYear || 2026))),
           pages: Math.min(5000, Math.max(1, Math.round(rawPages || 200))),
           isbn: rawIsbn.slice(0, 40),
-          ebookPrice: freeFlag ? 0 : Math.min(10000, Math.max(0, rawEbook || 0)),
-          printPrice: Math.min(10000, Math.max(0, rawPrint || 0)),
-          bundlePrice: Math.min(20000, Math.max(0, rawBundle || 0)),
-          isFreeEbook: freeFlag,
+          ebookPrice: 0,
+          printPrice: cleanPrint,
+          bundlePrice: cleanPrint,
+          isFreeEbook: false,
           editorialNote: rawNote.slice(0, 60),
           coverUrl: rawCover.slice(0, 500),
           synopsis: rawSynopsis.slice(0, 1500),
@@ -495,6 +461,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await updateDoc(doc(db, 'orders', orderId), { status });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, orderPath);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    if (!isAuthorizedAdmin) return;
+    const orderPath = `orders/${orderId}`;
+    setDeletingOrderId(orderId);
+    try {
+      await deleteDoc(doc(db, 'orders', orderId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, orderPath);
+    } finally {
+      setDeletingOrderId(null);
     }
   };
 
@@ -667,14 +646,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
       {/* Top Breadcrumb Bar */}
-      <div className="bg-white border border-[#E7E1D6] rounded-2xl px-5 py-3.5 mb-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white border border-[#E7E1D6] rounded-2xl px-4 sm:px-5 py-3.5 mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm">
           <span className="font-serif-editorial font-bold text-[#172A3D]">لوحة إدارة كتبيا</span>
           <span className="text-[#8B8F96]">/</span>
           <span className="font-semibold text-[#C45127]">{tabTitle[activeTab]}</span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="hidden sm:inline text-xs text-[#515C69] font-mono-tabular">
             {user.email}
           </span>
@@ -695,6 +674,70 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <LogOut className="w-3.5 h-3.5" />
             <span>خروج</span>
           </button>
+        </div>
+      </div>
+
+      {/* Admin Mobile Order Notifications Banner */}
+      <div className="bg-[#172A3D] text-[#FAF8F3] rounded-2xl px-4 sm:px-5 py-3.5 mb-6 flex flex-wrap items-center justify-between gap-3 border border-[#D89A34]/40">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#D89A34] text-[#172A3D] flex items-center justify-center shrink-0">
+            {notificationPermission === 'granted' ? (
+              <BellRing className="w-5 h-5" />
+            ) : (
+              <Bell className="w-5 h-5" />
+            )}
+          </div>
+          <div>
+            <p className="text-xs sm:text-sm font-bold text-[#FAF8F3]">
+              {notificationPermission === 'granted'
+                ? 'إشعارات الموبايل للطلبات مفعّلة'
+                : 'فعّل إشعارات الموبايل لتنبيهات الطلبات الجديدة'}
+            </p>
+            <p className="text-[11px] text-[#D6D9DF] mt-0.5">
+              {pendingOrdersCount > 0
+                ? `يوجد حالياً ${pendingOrdersCount} ${
+                    pendingOrdersCount === 1 ? 'طلب بانتظار التوصيل' : 'طلبات بانتظار التوصيل'
+                  }`
+                : 'ستصلك إشعارات فورية بصوت وتنبيه على الهاتف فور تسجيل أي طلب جديد'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {unseenOrderIds.size > 0 && (
+            <button
+              type="button"
+              onClick={onMarkOrdersSeen}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/10 text-[#FAF8F3] text-xs font-semibold hover:bg-white/20 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <CheckCheck className="w-4 h-4 text-[#D89A34]" />
+              <span>تحديد الجديد كمقروء ({unseenOrderIds.size})</span>
+            </button>
+          )}
+
+          {notificationPermission === 'granted' ? (
+            <button
+              type="button"
+              onClick={onTestAdminNotification}
+              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#D89A34] text-[#172A3D] text-xs font-bold hover:bg-[#E5A942] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <BellRing className="w-4 h-4 shrink-0" />
+              <span>تجربة إشعار الموبايل</span>
+            </button>
+          ) : notificationPermission === 'denied' ? (
+            <span className="text-[11px] px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/30">
+              اسمح بالإشعارات من إعدادات المتصفح
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onEnableAdminNotifications}
+              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#D89A34] text-[#172A3D] text-xs font-bold hover:bg-[#E5A942] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Bell className="w-4 h-4 shrink-0" />
+              <span>تفعيل إشعارات الموبايل الآن</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -756,7 +799,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <PackageCheck className="w-4 h-4 shrink-0" />
               <span>الطلبات الواردة</span>
             </span>
-            <span className="font-mono-tabular text-[11px] opacity-80">{adminOrders.length}</span>
+            <span className="flex items-center gap-1.5">
+              {unseenOrderIds.size > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-[#C45127] text-white font-mono-tabular text-[10px] font-bold">
+                  جديد {unseenOrderIds.size}
+                </span>
+              )}
+              <span className="font-mono-tabular text-[11px] opacity-80">{adminOrders.length}</span>
+            </span>
           </button>
         </aside>
 
@@ -852,29 +902,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs text-[#515C69] mb-1">
-                    السعر الإلكتروني ({CURRENCY_LABEL})
+                    سعر الكتاب الورقي ({CURRENCY_LABEL}) *
                   </label>
                   <input
                     type="number"
-                    min={0}
+                    min={1}
                     max={10000}
-                    disabled={isFreeEbook}
-                    value={isFreeEbook ? 0 : ebookPrice}
-                    onChange={(e) => setEbookPrice(Number(e.target.value))}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm font-mono-tabular disabled:opacity-50"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[#515C69] mb-1">
-                    السعر الورقي ({CURRENCY_LABEL})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={10000}
+                    required
                     value={printPrice}
                     onChange={(e) => setPrintPrice(Number(e.target.value))}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm font-mono-tabular"
@@ -882,38 +919,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs text-[#515C69] mb-1">
-                    ورقي + إلكتروني ({CURRENCY_LABEL})
+                    وسم اختياري (مثال: الأكثر مبيعاً / طبعة خاصة)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={20000}
-                    value={bundlePrice}
-                    onChange={(e) => setBundlePrice(Number(e.target.value))}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm font-mono-tabular"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-6">
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-[#172A3D] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isFreeEbook}
-                    onChange={(e) => setIsFreeEbook(e.target.checked)}
-                    className="w-4 h-4 accent-[#172A3D]"
-                  />
-                  <span>النسخة الإلكترونية مجانية للقراءة</span>
-                </label>
-
-                <div className="flex-1 min-w-[200px]">
                   <input
                     type="text"
                     maxLength={60}
                     value={editorialNote}
                     onChange={(e) => setEditorialNote(e.target.value)}
-                    placeholder="وسم اختياري (مثال: الأكثر مبيعاً / طبعة خاصة)"
-                    className="w-full min-h-[40px] px-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-xs"
+                    placeholder="الأكثر مبيعاً / إصدار جديد"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-xs"
                   />
                 </div>
               </div>
@@ -944,34 +958,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   placeholder="اكتب وصفاً مختصراً لمحتوى الكتاب..."
                   className="w-full p-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm"
                 />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 pt-2 border-t border-[#E7E1D6]">
-                <div>
-                  <label className="block text-xs text-[#515C69] mb-1">
-                    عنوان الفصل الأول (للقارئ داخل التطبيق)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={160}
-                    value={sampleChapterTitle}
-                    onChange={(e) => setSampleChapterTitle(e.target.value)}
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[#515C69] mb-1">
-                    نص الفصل الأول أو المعاينة (افصل الفقرات بسطر فارغ)
-                  </label>
-                  <textarea
-                    rows={4}
-                    maxLength={8000}
-                    value={sampleChapterBody}
-                    onChange={(e) => setSampleChapterBody(e.target.value)}
-                    placeholder="اكتب نص الفصل الأول ليقرأه المستخدم داخل تطبيق القارئ..."
-                    className="w-full p-3.5 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-sm"
-                  />
-                </div>
               </div>
 
               {singleFeedback && (
@@ -1068,8 +1054,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <th className="py-2.5 px-3 font-semibold">الكتاب</th>
                           <th className="py-2.5 px-3 font-semibold">المؤلف</th>
                           <th className="py-2.5 px-3 font-semibold">التصنيف</th>
-                          <th className="py-2.5 px-3 font-semibold">إلكتروني</th>
-                          <th className="py-2.5 px-3 font-semibold">ورقي</th>
+                          <th className="py-2.5 px-3 font-semibold">سعر الكتاب الورقي</th>
                           <th className="py-2.5 px-3 font-semibold">الحالة</th>
                         </tr>
                       </thead>
@@ -1084,9 +1069,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </td>
                             <td className="py-2.5 px-3 text-[#515C69]">{row.author || '—'}</td>
                             <td className="py-2.5 px-3 text-[#515C69]">{row.category}</td>
-                            <td className="py-2.5 px-3 font-mono-tabular">
-                              {row.isFreeEbook ? 'مجاني' : `${row.ebookPrice} ${CURRENCY_LABEL}`}
-                            </td>
                             <td className="py-2.5 px-3 font-mono-tabular">
                               {row.printPrice} {CURRENCY_LABEL}
                             </td>
@@ -1149,8 +1131,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <th className="py-2.5 px-3 font-semibold">الكتاب</th>
                         <th className="py-2.5 px-3 font-semibold">المؤلف</th>
                         <th className="py-2.5 px-3 font-semibold">التصنيف</th>
-                        <th className="py-2.5 px-3 font-semibold">إلكتروني</th>
-                        <th className="py-2.5 px-3 font-semibold">ورقي</th>
+                        <th className="py-2.5 px-3 font-semibold">سعر الكتاب الورقي</th>
                         <th className="py-2.5 px-3 font-semibold">إجراء</th>
                       </tr>
                     </thead>
@@ -1160,9 +1141,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <td className="py-3 px-3 font-semibold text-[#172A3D]">{book.title}</td>
                           <td className="py-3 px-3 text-[#515C69]">{book.author}</td>
                           <td className="py-3 px-3 text-[#515C69]">{book.category}</td>
-                          <td className="py-3 px-3 font-mono-tabular">
-                            {book.isFreeEbook ? 'مجاني' : `${book.ebookPrice} ${CURRENCY_LABEL}`}
-                          </td>
                           <td className="py-3 px-3 font-mono-tabular">
                             {book.printPrice} {CURRENCY_LABEL}
                           </td>
@@ -1186,22 +1164,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           )}
 
-          {/* TAB 4: Orders & Customers */}
+          {/* TAB 4: Orders, Customer Info & 1-Click WhatsApp Confirmation */}
           {activeTab === 'orders' && (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <div>
                 <h2 className="font-serif-editorial text-xl font-bold text-[#172A3D]">
                   الطلبات الواردة وبيانات العملاء ({adminOrders.length})
                 </h2>
                 <p className="text-xs text-[#515C69] mt-0.5">
-                  متابعة جميع طلبات المتجر، تحديث الحالة، والتواصل عبر واتساب.
+                  تظهر هنا جميع طلبات العملاء كاملة مع رسالة تأكيد الأوردر الجاهزة للإرسال الفوري على واتساب العميل.
                 </p>
               </div>
 
               {ordersLoading ? (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   {[1, 2, 3].map((i) => (
-                    <div key={i} className="h-14 rounded-xl bg-[#FAF8F3] animate-pulse" />
+                    <div key={i} className="h-28 rounded-xl bg-[#FAF8F3] animate-pulse" />
                   ))}
                 </div>
               ) : adminOrders.length === 0 ? (
@@ -1209,57 +1187,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <p className="text-sm font-semibold text-[#172A3D]">لا توجد طلبات واردة حتى الآن</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto border border-[#E7E1D6] rounded-xl">
-                  <table className="w-full text-right text-xs">
-                    <thead className="bg-[#FAF8F3] text-[#515C69] border-b border-[#E7E1D6]">
-                      <tr>
-                        <th className="py-2.5 px-3 font-semibold">رقم الطلب</th>
-                        <th className="py-2.5 px-3 font-semibold">العميل وأرقام التواصل</th>
-                        <th className="py-2.5 px-3 font-semibold">العنوان والعلامة المميزة</th>
-                        <th className="py-2.5 px-3 font-semibold">الكتب</th>
-                        <th className="py-2.5 px-3 font-semibold">الإجمالي</th>
-                        <th className="py-2.5 px-3 font-semibold">الحالة</th>
-                        <th className="py-2.5 px-3 font-semibold">واتساب</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E7E1D6]">
-                      {adminOrders.map((ord) => (
-                        <tr key={ord.orderId} className="hover:bg-[#FAF8F3]/60 align-top">
-                          <td className="py-3 px-3 font-mono-tabular font-semibold" dir="ltr">
-                            #{ord.orderId}
-                          </td>
-                          <td className="py-3 px-3 space-y-0.5">
-                            <div className="font-semibold text-[#172A3D]">{ord.customerName}</div>
-                            <div className="font-mono-tabular text-[#172A3D]" dir="ltr">
-                              1: {ord.phone}
-                            </div>
-                            {ord.secondaryPhone && (
-                              <div className="font-mono-tabular text-[#515C69]" dir="ltr">
-                                2: {ord.secondaryPhone}
-                              </div>
+                <div className="space-y-4">
+                  {adminOrders.map((ord) => {
+                    const breakdown = getOrderBreakdown(ord, allLookupBooks);
+                    const confirmMessage = buildCustomerConfirmationWhatsAppMessage(
+                      ord,
+                      allLookupBooks
+                    );
+                    const isCopied = copiedOrderId === ord.orderId;
+                    const isUnseen = unseenOrderIds.has(ord.orderId);
+                    return (
+                      <div
+                        key={ord.orderId}
+                        className={`border rounded-2xl p-4 sm:p-5 space-y-4 ${
+                          isUnseen
+                            ? 'border-[#C45127] bg-[#C45127]/[0.03] shadow-xs'
+                            : 'border-[#E7E1D6] bg-[#FAF8F3]/60'
+                        }`}
+                      >
+                        {/* Order Header Row */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E7E1D6]">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            {isUnseen && (
+                              <span className="px-2 py-0.5 rounded-md bg-[#C45127] text-white text-[11px] font-bold">
+                                طلب جديد
+                              </span>
                             )}
-                            {ord.whatsappNumber && (
-                              <div className="font-mono-tabular text-[#15803D]" dir="ltr">
-                                WA: {ord.whatsappNumber}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 max-w-[220px] space-y-0.5">
-                            <div className="font-semibold text-[#172A3D]">{ord.governorate}</div>
-                            <div className="text-[#515C69] leading-relaxed">{ord.address}</div>
-                            {ord.landmark && (
-                              <div className="text-[11px] text-[#C45127] font-medium">
-                                علامة: {ord.landmark}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 max-w-[200px] text-[#515C69]">
-                            {ord.itemsSummary}
-                          </td>
-                          <td className="py-3 px-3 font-mono-tabular font-bold text-[#C45127] whitespace-nowrap">
-                            {ord.totalAmount} {CURRENCY_LABEL}
-                          </td>
-                          <td className="py-3 px-3">
+                            <span
+                              className="px-2.5 py-1 rounded-lg bg-[#172A3D] text-[#FAF8F3] font-mono-tabular text-xs font-bold"
+                              dir="ltr"
+                            >
+                              #{ord.orderId}
+                            </span>
+                            <span className="font-serif-editorial text-base font-bold text-[#172A3D]">
+                              {ord.customerName}
+                            </span>
+                            <span className="text-xs px-2.5 py-1 rounded-lg bg-white border border-[#E7E1D6] text-[#515C69]">
+                              {ord.paymentMethod === 'cod' ? 'الدفع عند الاستلام' : 'بطاقة / محفظة'}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="font-mono-tabular text-base font-bold text-[#C45127]">
+                              {ord.totalAmount} {CURRENCY_LABEL}
+                            </span>
                             <select
                               value={ord.status}
                               onChange={(e) =>
@@ -1268,44 +1239,198 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   e.target.value as BookOrder['status']
                                 )
                               }
-                              className="min-h-[34px] px-2 rounded-lg border border-[#D4CCC0] bg-white text-xs"
+                              className="min-h-[36px] px-2.5 rounded-lg border border-[#D4CCC0] bg-white text-xs font-semibold text-[#172A3D]"
                             >
                               <option value="confirmed">تم التأكيد</option>
                               <option value="preparing">قيد التجهيز</option>
                               <option value="delivered">تم التوصيل</option>
                             </select>
-                          </td>
-                          <td className="py-3 px-3">
-                            <div className="flex flex-col gap-1.5">
-                              <a
-                                href={buildOrderWhatsAppUrl(ord)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="min-h-[32px] px-2.5 rounded-lg bg-[#16A34A] text-white font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                            {ord.status === 'delivered' && (
+                              <button
+                                type="button"
+                                disabled={deletingOrderId === ord.orderId}
+                                onClick={() => handleDeleteOrder(ord.orderId)}
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700 transition-colors inline-flex items-center gap-1.5 disabled:opacity-60 whitespace-nowrap"
                               >
-                                <MessageCircle className="w-3.5 h-3.5" />
-                                <span>إرسال للواتساب</span>
-                              </a>
-                              {ord.whatsappNumber && (
-                                <a
-                                  href={`https://wa.me/${
-                                    ord.whatsappNumber.replace(/[^0-9]/g, '').startsWith('0')
-                                      ? `2${ord.whatsappNumber.replace(/[^0-9]/g, '')}`
-                                      : ord.whatsappNumber.replace(/[^0-9]/g, '')
-                                  }`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="min-h-[30px] px-2.5 rounded-lg bg-[#16A34A]/10 text-[#15803D] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
-                                >
-                                  <span>مراسلة العميل</span>
-                                </a>
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  {deletingOrderId === ord.orderId ? 'جاري الحذف...' : 'حذف الطلب'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Customer Info + Delivery Address + Ready WhatsApp Confirmation */}
+                        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+                          {/* Left/Right Info Columns */}
+                          <div className="xl:col-span-6 bg-white border border-[#E7E1D6] rounded-xl p-4 space-y-3 text-xs">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div>
+                                <span className="text-[#515C69] block mb-0.5">الهاتف الأساسي</span>
+                                <span className="font-mono-tabular font-bold text-[#172A3D] inline-flex items-center gap-1" dir="ltr">
+                                  <Phone className="w-3 h-3 text-[#C45127]" />
+                                  {ord.phone}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[#515C69] block mb-0.5">الهاتف الاحتياطي</span>
+                                <span className="font-mono-tabular font-semibold text-[#172A3D]" dir="ltr">
+                                  {ord.secondaryPhone || '—'}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[#515C69] block mb-0.5">رقم الواتساب</span>
+                                <span className="font-mono-tabular font-bold text-[#15803D]" dir="ltr">
+                                  {ord.whatsappNumber || ord.phone}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="pt-2.5 border-t border-[#EFECE5] space-y-1">
+                              <div className="flex items-center gap-1.5 font-semibold text-[#172A3D]">
+                                <MapPin className="w-3.5 h-3.5 text-[#C45127] shrink-0" />
+                                <span>{ord.governorate}</span>
+                              </div>
+                              <p className="text-[#515C69] leading-relaxed">{ord.address}</p>
+                              {ord.landmark && (
+                                <p className="text-[#C45127] font-medium">
+                                  علامة مميزة: {ord.landmark}
+                                </p>
                               )}
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+
+                            <div className="pt-2.5 border-t border-[#EFECE5]">
+                              <div className="flex items-center justify-between gap-2 mb-2">
+                                <span className="text-[#515C69] font-semibold">
+                                  الكتب المطلوبة ({ord.itemCount} {ord.itemCount === 1 ? 'كتاب' : 'كتب'}):
+                                </span>
+                              </div>
+
+                              <ol className="space-y-2">
+                                {breakdown.items.map((item) => (
+                                  <li
+                                    key={`${ord.orderId}-item-${item.number}-${item.title}`}
+                                    className="flex items-start justify-between gap-3 rounded-lg bg-[#FAF8F3] border border-[#EFECE5] px-3 py-2"
+                                  >
+                                    <div className="flex items-start gap-2.5 min-w-0">
+                                      <span className="w-5 h-5 rounded-md bg-[#172A3D] text-[#FAF8F3] font-mono-tabular text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                                        {item.number}
+                                      </span>
+                                      <div className="min-w-0">
+                                        <p className="font-bold text-[#172A3D] leading-snug">
+                                          {item.title}
+                                        </p>
+                                        <p className="text-[11px] text-[#515C69] mt-0.5 font-mono-tabular">
+                                          الكمية: {item.quantity}
+                                          {item.unitPrice !== null && (
+                                            <> · سعر الكتاب: {item.unitPrice} {CURRENCY_LABEL}</>
+                                          )}
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    <div className="shrink-0 text-left font-mono-tabular font-bold text-[#172A3D] whitespace-nowrap pt-0.5">
+                                      {item.lineTotal !== null
+                                        ? `${item.lineTotal} ${CURRENCY_LABEL}`
+                                        : '—'}
+                                    </div>
+                                  </li>
+                                ))}
+                              </ol>
+
+                              <div className="mt-2.5 rounded-lg bg-[#FAF8F3] border border-[#E7E1D6] px-3 py-2 space-y-1">
+                                {breakdown.booksSubtotal !== null && (
+                                  <>
+                                    <div className="flex items-center justify-between text-[11px] text-[#515C69]">
+                                      <span>مجموع الكتب</span>
+                                      <span className="font-mono-tabular font-semibold text-[#172A3D]">
+                                        {breakdown.booksSubtotal} {CURRENCY_LABEL}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px] text-[#515C69]">
+                                      <span>مصاريف الشحن</span>
+                                      <span className="font-mono-tabular font-semibold text-[#172A3D]">
+                                        {breakdown.shippingFee === 0
+                                          ? 'مجاني'
+                                          : `${breakdown.shippingFee} ${CURRENCY_LABEL}`}
+                                      </span>
+                                    </div>
+                                  </>
+                                )}
+                                <div className="flex items-center justify-between text-xs font-bold text-[#172A3D] pt-1 border-t border-[#E7E1D6]">
+                                  <span>الإجمالي الكلي</span>
+                                  <span className="font-mono-tabular text-sm text-[#C45127]">
+                                    {breakdown.totalAmount} {CURRENCY_LABEL}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Ready Order Confirmation Message + 1-Click Send to Customer WhatsApp */}
+                          <div className="xl:col-span-6 bg-white border border-[#16A34A]/35 rounded-xl p-4 flex flex-col justify-between gap-3">
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-2">
+                                <span className="text-xs font-bold text-[#15803D] inline-flex items-center gap-1.5">
+                                  <MessageCircle className="w-4 h-4" />
+                                  <span>رسالة تأكيد الأوردر الجاهزة للعميل</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(confirmMessage);
+                                      setCopiedOrderId(ord.orderId);
+                                      setTimeout(() => setCopiedOrderId(null), 1600);
+                                    } catch {
+                                      // ignore
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg border border-[#E7E1D6] bg-[#FAF8F3] text-[11px] font-semibold text-[#172A3D] hover:bg-[#EFECE5] inline-flex items-center gap-1"
+                                >
+                                  {isCopied ? (
+                                    <>
+                                      <Check className="w-3 h-3 text-[#16A34A]" />
+                                      <span>تم النسخ</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3 h-3" />
+                                      <span>نسخ الرسالة</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                              <pre className="whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-[#2A303B] bg-[#FAF8F3] border border-[#EFECE5] rounded-lg p-3 max-h-36 overflow-y-auto">
+                                {confirmMessage}
+                              </pre>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <a
+                                href={buildCustomerWhatsAppConfirmUrl(ord, allLookupBooks)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex-1 min-h-[42px] px-4 py-2 rounded-xl bg-[#16A34A] text-white text-xs font-bold hover:bg-[#15803D] transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                              >
+                                <MessageCircle className="w-4 h-4 shrink-0" />
+                                <span>إرسال رسالة التأكيد للعميل الآن</span>
+                              </a>
+                              <a
+                                href={buildOrderWhatsAppUrl(ord, allLookupBooks)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[42px] px-3 py-2 rounded-xl border border-[#D4CCC0] bg-[#FAF8F3] text-[#172A3D] text-xs font-semibold hover:bg-[#EFECE5] transition-colors inline-flex items-center justify-center whitespace-nowrap"
+                              >
+                                حفظ لواتساب المتجر
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
